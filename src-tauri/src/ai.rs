@@ -336,15 +336,19 @@ fn prepare(c: &Connection, library_id: &str, r: &AiRequest) -> Result<Session, S
         return Err("请先选择要整理的素材或媒体".into());
     }
     if r.kind == "recommend" && !r.recall_query.trim().is_empty() {
-        let q = format!(
-            "%{}%",
-            r.recall_query
-                .trim()
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
-        let candidates=ai_store::rows(c,"SELECT a.id,'asset' AS kind FROM assets a WHERE a.deleted_at IS NULL AND EXISTS(SELECT 1 FROM asset_search s WHERE s.asset_id=a.id AND s.text LIKE ?1 ESCAPE '\\') UNION ALL SELECT e.id,e.kind FROM media_entries e WHERE e.deleted_at IS NULL AND EXISTS(SELECT 1 FROM media_search s WHERE s.entry_id=e.id AND s.text LIKE ?1 ESCAPE '\\') ORDER BY id LIMIT 50",&[json!(q)])?;
+        let raw_recall = r.recall_query.trim();
+        let (recall_sql, recall_param) = if raw_recall.chars().count() >= 3 {
+            (
+                "SELECT a.id,'asset' AS kind FROM assets a WHERE a.deleted_at IS NULL AND a.id IN (SELECT asset_id FROM asset_search WHERE text MATCH ?1) UNION ALL SELECT e.id,e.kind FROM media_entries e WHERE e.deleted_at IS NULL AND e.id IN (SELECT entry_id FROM media_search WHERE media_search MATCH ?1) ORDER BY id LIMIT 50",
+                format!("\"{}\"", raw_recall.replace('"', "\"\"")),
+            )
+        } else {
+            (
+                "SELECT a.id,'asset' AS kind FROM assets a WHERE a.deleted_at IS NULL AND a.id IN (SELECT asset_id FROM asset_search WHERE instr(lower(text), ?1) > 0) UNION ALL SELECT e.id,e.kind FROM media_entries e WHERE e.deleted_at IS NULL AND e.id IN (SELECT entry_id FROM media_search WHERE instr(lower(text), ?1) > 0) ORDER BY id LIMIT 50",
+                raw_recall.to_lowercase(),
+            )
+        };
+        let candidates = ai_store::rows(c, recall_sql, &[json!(recall_param)])?;
         for row in candidates {
             let id = row["id"].as_str().ok_or("候选 ID 无效")?;
             let kind = row["kind"].as_str().ok_or("候选类型无效")?;

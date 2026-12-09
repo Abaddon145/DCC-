@@ -8,9 +8,14 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::Notify;
 use uuid::Uuid;
+
+const PROGRESS_PERSIST_INTERVAL: Duration = Duration::from_millis(250);
+const MAX_STORED_COMPLETED_PER_LIBRARY: usize = 500;
 
 const UE_TASK_HISTORY_ONLY: &str =
     "此 UE 任务来自较新版本，当前版本只保留历史，不能提交、继续或重新执行";
@@ -240,10 +245,13 @@ struct TaskStore {
     entries: Vec<LibraryTask>,
     dispatching: bool,
     external: HashMap<String, Result<Value, String>>,
+    last_persisted_at: Option<Instant>,
+    dirty: bool,
 }
 pub struct TaskRegistry {
     path: PathBuf,
     store: Mutex<TaskStore>,
+    notify: Notify,
 }
 impl TaskRegistry {
     fn claim_with_limit(&self, limit: usize) -> Option<LibraryTask> {
@@ -271,7 +279,7 @@ impl TaskRegistry {
         task.phase = "开始处理".into();
         task.updated_at = Utc::now().to_rfc3339();
         let task = task.clone();
-        if self.persist(&store).is_err() {
+        if self.persist(&mut store).is_err() {
             for (position, task) in store
                 .entries
                 .iter_mut()
@@ -313,7 +321,10 @@ impl TaskRegistry {
             _ => return Err("任务当前不能暂停".into()),
         }
         task.updated_at = Utc::now().to_rfc3339();
-        self.persist(&store)
+        let persisted = self.persist(&mut store);
+        drop(store);
+        self.notify.notify_waiters();
+        persisted
     }
     pub fn resume_download(&self, id: &str) -> Result<bool, String> {
         let mut store = self.store.lock().map_err(|_| "任务状态锁已损坏")?;
@@ -348,7 +359,7 @@ impl TaskRegistry {
         task.pause_requested = false;
         task.message.clear();
         task.updated_at = Utc::now().to_rfc3339();
-        if let Err(error) = self.persist(&store) {
+        if let Err(error) = self.persist(&mut store) {
             if let Some(task) = store.entries.iter_mut().find(|t| t.id == id) {
                 *task = previous;
             }
@@ -357,6 +368,8 @@ impl TaskRegistry {
         }
         let launch = !store.dispatching;
         store.dispatching = true;
+        drop(store);
+        self.notify.notify_waiters();
         Ok(launch)
     }
     pub fn load(path: PathBuf) -> Self {
@@ -392,10 +405,45 @@ impl TaskRegistry {
                 entries,
                 dispatching: false,
                 external: HashMap::new(),
+                last_persisted_at: None,
+                dirty: false,
             }),
+            notify: Notify::new(),
         }
     }
-    fn persist(&self, store: &TaskStore) -> Result<(), String> {
+    pub(crate) fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+        self.notify.notified()
+    }
+    pub fn flush_pending(&self) {
+        if let Ok(mut store) = self.store.lock() {
+            if store.dirty {
+                self.persist_checked(&mut store);
+            }
+        }
+    }
+    fn prune_completed_entries(entries: &mut Vec<LibraryTask>) {
+        let mut completed_counts: HashMap<String, usize> = HashMap::new();
+        let mut keep = vec![true; entries.len()];
+        for index in (0..entries.len()).rev() {
+            let task = &entries[index];
+            if task.status == "completed" && !matches!(task.payload, TaskRequest::UeAssets(_)) {
+                let count = completed_counts.entry(task.library_id.clone()).or_insert(0);
+                *count += 1;
+                if *count > MAX_STORED_COMPLETED_PER_LIBRARY {
+                    keep[index] = false;
+                }
+            }
+        }
+        if keep.iter().any(|k| !*k) {
+            let mut cursor = 0;
+            entries.retain(|_| {
+                let retain = keep[cursor];
+                cursor += 1;
+                retain
+            });
+        }
+    }
+    fn persist(&self, store: &mut TaskStore) -> Result<(), String> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -406,7 +454,10 @@ impl TaskRegistry {
             .map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
         drop(file);
-        fs::rename(temp, &self.path).map_err(|e| e.to_string())
+        fs::rename(temp, &self.path).map_err(|e| e.to_string())?;
+        store.last_persisted_at = Some(Instant::now());
+        store.dirty = false;
+        Ok(())
     }
     pub fn warning(&self) -> Option<String> {
         self.store.lock().ok()?.persistence_warning.clone()
@@ -589,7 +640,7 @@ impl TaskRegistry {
             return Err(warning.clone());
         }
         store.entries.push(task);
-        if let Err(error) = self.persist(&store) {
+        if let Err(error) = self.persist(&mut store) {
             store.entries.pop();
             return Err(error);
         }
@@ -689,12 +740,14 @@ impl TaskRegistry {
             return Err("有任务执行或等待中，请安全停止或等待完成后再维护素材库".into());
         }
         store.entries.push(task.clone());
-        if let Err(error) = self.persist(&store) {
+        if let Err(error) = self.persist(&mut store) {
             store.entries.pop();
             return Err(error);
         }
         let launch = !store.dispatching;
         store.dispatching = true;
+        drop(store);
+        self.notify.notify_waiters();
         Ok((task, launch))
     }
     #[cfg(test)]
@@ -711,7 +764,10 @@ impl TaskRegistry {
         result: Option<Value>,
     ) {
         if let Ok(mut store) = self.store.lock() {
+            let has_result = result.is_some();
+            let mut phase_changed = false;
             if let Some(task) = store.entries.iter_mut().find(|t| t.id == id) {
+                phase_changed = task.phase != phase;
                 task.current = current;
                 task.total = total;
                 task.current_name = name;
@@ -721,7 +777,16 @@ impl TaskRegistry {
                     task.result = result;
                 }
             }
-            self.persist_checked(&mut store);
+            let should_flush = has_result
+                || phase_changed
+                || store
+                    .last_persisted_at
+                    .is_none_or(|ts| ts.elapsed() >= PROGRESS_PERSIST_INTERVAL);
+            if should_flush {
+                self.persist_checked(&mut store);
+            } else {
+                store.dirty = true;
+            }
         }
     }
     pub fn progress(&self, label: &str, current: usize, total: usize, name: String, phase: String) {
@@ -813,7 +878,10 @@ impl TaskRegistry {
             task.pause_requested = false;
             task.updated_at = Utc::now().to_rfc3339();
         }
-        self.persist(&store)
+        let persisted = self.persist(&mut store);
+        drop(store);
+        self.notify.notify_waiters();
+        persisted
     }
     fn finish(&self, id: &str, result: Result<Value, String>) {
         if let Ok(mut store) = self.store.lock() {
@@ -890,8 +958,102 @@ impl TaskRegistry {
                     Err(error) => task.message = error,
                 };
             }
+            Self::prune_completed_entries(&mut store.entries);
             self.persist_checked(&mut store);
         }
+        self.notify.notify_waiters();
+    }
+
+    pub(crate) fn json_references(value: &Value, ids: &[&str]) -> bool {
+        match value {
+            Value::String(s) => ids.contains(&s.as_str()),
+            Value::Array(a) => a.iter().any(|v| Self::json_references(v, ids)),
+            Value::Object(o) => o.values().any(|v| Self::json_references(v, ids)),
+            _ => false,
+        }
+    }
+
+    pub fn history_for_ids(
+        &self,
+        library_id: &str,
+        ids: &[&str],
+        limit: usize,
+    ) -> Result<Vec<Value>, String> {
+        fn payload_references(payload: &TaskRequest, ids: &[&str]) -> bool {
+            match payload {
+                TaskRequest::AIAnalyze(r) => {
+                    ids.contains(&r.asset_id.as_str()) || ids.contains(&r.preview_id.as_str())
+                }
+                TaskRequest::AssetProcess { asset_id, .. } => ids.contains(&asset_id.as_str()),
+                TaskRequest::AssetMediaImport { asset_id, .. } => ids.contains(&asset_id.as_str()),
+                TaskRequest::AssetMediaRetry { id } => ids.contains(&id.as_str()),
+                TaskRequest::BrowserCapture { id } => ids.contains(&id.as_str()),
+                TaskRequest::ModelThumbnail { entry_id } => ids.contains(&entry_id.as_str()),
+                TaskRequest::ArchiveExternalVideo {
+                    entry_id,
+                    operation_id,
+                } => ids.contains(&entry_id.as_str()) || ids.contains(&operation_id.as_str()),
+                TaskRequest::Translation { ids: task_ids } => {
+                    task_ids.iter().any(|id| ids.contains(&id.as_str()))
+                }
+                TaskRequest::CourseTranscription(r) => ids.contains(&r.course_id.as_str()),
+                TaskRequest::CourseAnalysis(r) => {
+                    ids.contains(&r.course_id.as_str()) || ids.contains(&r.preview_id.as_str())
+                }
+                TaskRequest::AssetScan { .. }
+                | TaskRequest::FabImport { .. }
+                | TaskRequest::Links
+                | TaskRequest::Backup { .. }
+                | TaskRequest::Restore { .. }
+                | TaskRequest::Migration(_) => false,
+                TaskRequest::UeAssets(v) => TaskRegistry::json_references(v, ids),
+                other => serde_json::to_value(other)
+                    .map(|v| TaskRegistry::json_references(&v, ids))
+                    .unwrap_or(false),
+            }
+        }
+        let store = self.store.lock().map_err(|_| "任务状态锁已损坏")?;
+        let mut completed_seen = 0usize;
+        let mut history = Vec::new();
+        for task in store
+            .entries
+            .iter()
+            .filter(|t| t.library_id == library_id)
+            .rev()
+        {
+            let keep = if active(&task.status)
+                || matches!(
+                    task.status.as_str(),
+                    "failed" | "interrupted" | "stopped" | "paused"
+                ) {
+                true
+            } else {
+                completed_seen += 1;
+                completed_seen <= 200
+            };
+            if !keep {
+                continue;
+            }
+            if payload_references(&task.payload, ids)
+                || task
+                    .result
+                    .as_ref()
+                    .is_some_and(|v| Self::json_references(v, ids))
+            {
+                history.push(serde_json::json!({
+                    "id": task.id,
+                    "label": task.label,
+                    "status": task.status,
+                    "phase": task.phase,
+                    "message": task.message,
+                    "updatedAt": task.updated_at,
+                }));
+                if history.len() == limit {
+                    break;
+                }
+            }
+        }
+        Ok(history)
     }
 }
 
@@ -909,7 +1071,7 @@ mod task_timestamp_tests {
             .find(|task| task.id == id)
             .unwrap()
             .updated_at = OLD.into();
-        registry.persist(&store).unwrap();
+        registry.persist(&mut store).unwrap();
     }
 
     #[test]
@@ -1590,11 +1752,13 @@ pub(crate) async fn dispatch(app: AppHandle) {
             .download_settings()
             .map(|s| s.concurrency)
             .unwrap_or(1);
-        let Some(task) = app.state::<AppState>().tasks.claim_with_limit(limit) else {
-            if !app.state::<AppState>().tasks.busy() {
+        let state = app.state::<AppState>();
+        let notified = state.tasks.notified();
+        let Some(task) = state.tasks.claim_with_limit(limit) else {
+            if !state.tasks.busy() {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let _ = tokio::time::timeout(Duration::from_secs(1), notified).await;
             continue;
         };
         let _ = app.emit("library-task-updated", &task);
@@ -1616,13 +1780,17 @@ pub(crate) async fn dispatch(app: AppHandle) {
 
 pub async fn await_task_result(app: &AppHandle, id: &str) -> Result<Value, String> {
     loop {
-        let task = app.state::<AppState>().tasks.get(id)?;
+        let state = app.state::<AppState>();
+        let notified = state.tasks.notified();
+        let task = state.tasks.get(id)?;
         match task.status.as_str() {
             "completed" => return task.result.ok_or("任务缺少结果".into()),
             "failed" | "stopped" | "interrupted" | "paused" | "cancelled" => {
                 return Err(task.message)
             }
-            _ => tokio::time::sleep(std::time::Duration::from_millis(500)).await,
+            _ => {
+                let _ = tokio::time::timeout(Duration::from_millis(500), notified).await;
+            }
         }
     }
 }
@@ -2677,6 +2845,40 @@ mod tests {
             .unwrap();
         registry.claim().unwrap();
         assert!(registry.cancel(&backup.id).is_err());
+    }
+    #[test]
+    fn throttles_same_phase_progress_and_flushes_on_demand_and_history_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tasks.json");
+        let registry = TaskRegistry::load(path.clone());
+        let asset_id = Uuid::new_v4().to_string();
+        let (task, _) = registry
+            .submit(
+                "library".into(),
+                TaskRequest::AssetProcess {
+                    asset_id: asset_id.clone(),
+                    force: false,
+                },
+            )
+            .unwrap();
+        registry.claim().unwrap();
+        // Phase transition flushes immediately.
+        registry.update(&task.id, 1, 10, "a".into(), "processing".into(), None);
+        let after_phase: Vec<LibraryTask> =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(after_phase[0].current, 1);
+        // Immediate same-phase tick is throttled in memory until flush_pending().
+        registry.update(&task.id, 2, 10, "b".into(), "processing".into(), None);
+        assert_eq!(registry.get(&task.id).unwrap().current, 2);
+        registry.flush_pending();
+        let after_flush: Vec<LibraryTask> =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(after_flush[0].current, 2);
+        let history = registry
+            .history_for_ids("library", &[asset_id.as_str()], 40)
+            .unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0]["id"], task.id);
     }
 }
 

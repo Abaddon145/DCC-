@@ -1,8 +1,8 @@
-import {useEffect,useRef,useState} from "react";
+import {lazy,Suspense,useEffect,useRef,useState} from "react";
 import {X} from "lucide-react";
 import {LoadFeedback,ReadFailure} from "../../components/LoadFeedback";
 import {ImageLightbox} from "../../components/ImageLightbox";
-import {ModelViewer} from "../../components/ModelViewer";
+const ModelViewer = lazy(() => import("../../components/ModelViewer").then(m => ({ default: m.ModelViewer })));
 import {api,mediaLibraryBundleUrl} from "../../lib/api";
 import type {ProjectSummary} from "../../types";
 import {coreApi} from "./api";
@@ -58,5 +58,5 @@ function CoreFilePreview({file,onClose}:{file:AssetFile;onClose:()=>void}){
  const ref=file.preview||file.sourceRef,ext=file.extension.toLowerCase();
  if(file.sourceRef.kind==="image")return <ImageLightbox images={[{id:file.sourceRef.id,originalName:file.filename}]} initialIndex={0} title={file.filename} onClose={onClose}/>;
  if(["jpg","jpeg","png","webp","gif","bmp","tiff","tif"].includes(ext)&&file.sourceRef.kind==="mediaFile")return <ImageLightbox images={[{id:file.sourceRef.id,originalName:file.filename,mediaFileId:file.sourceRef.id}]} initialIndex={0} title={file.filename} onClose={onClose}/>;
- return <div className="lightbox core-preview" role="dialog" aria-label="文件预览" aria-modal="true"><header><strong>{file.filename}</strong><button onClick={onClose}>关闭预览</button></header><div>{["glb","gltf","fbx","obj","stl"].includes(ext)?<ModelViewer sourceUrl={file.mediaEntryId&&file.logicalPath?mediaLibraryBundleUrl(file.mediaEntryId,file.logicalPath):fileUrl(ref)} sourceName={file.filename}/>: ["mp3","wav","flac","ogg","opus"].includes(ext)?<audio controls src={fileUrl(ref)}/>: ["mp4","mov","mkv","webm"].includes(ext)?<video controls src={fileUrl(ref)}/>:<img src={fileUrl(ref)} alt={file.filename}/>}</div></div>;
+ return <div className="lightbox core-preview" role="dialog" aria-label="文件预览" aria-modal="true"><header><strong>{file.filename}</strong><button onClick={onClose}>关闭预览</button></header><div>{["glb","gltf","fbx","obj","stl"].includes(ext)?<Suspense fallback={<LoadFeedback label="正在加载 3D 视口…" />}><ModelViewer sourceUrl={file.mediaEntryId&&file.logicalPath?mediaLibraryBundleUrl(file.mediaEntryId,file.logicalPath):fileUrl(ref)} sourceName={file.filename}/></Suspense>: ["mp3","wav","flac","ogg","opus"].includes(ext)?<audio controls src={fileUrl(ref)}/>: ["mp4","mov","mkv","webm"].includes(ext)?<video controls src={fileUrl(ref)}/>:<img src={fileUrl(ref)} alt={file.filename}/>}</div></div>;
 }

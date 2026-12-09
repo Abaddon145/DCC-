@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import {Download,Settings} from "lucide-react";
 import {api} from "../../lib/api";
 import type {DownloadInfo,DownloadRequest,DownloadTool,LibraryTask} from "../../types";
@@ -11,9 +11,14 @@ export function DownloadWorkspace({notify,onSettings,onOpenLibrary}:{notify:(mes
  const [url,setUrl]=useState("");const [info,setInfo]=useState<DownloadInfo|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [tools,setTools]=useState<DownloadTool[]>([]);const [tasks,setTasks]=useState<LibraryTask[]>([]);const [pending,setPending]=useState<string|null>(null);
  const [request,setRequest]=useState<DownloadRequest>({url:"",format:"best",quality:"best",audioOnly:false,subtitles:false,outputMode:"library"});const [playlist,setPlaylist]=useState<Set<string>>(new Set());
  const library=useRef("");const mounted=useRef(true);const version=useRef(0);const mutation=useRef(false);const reading=useRef(false);
+ const refreshTasks=useCallback(async()=>{if(reading.current)return;reading.current=true;try{const values=await api.listDownloadTasks();if(mounted.current)setTasks(values);}catch(err){if(mounted.current)setError(`读取下载队列失败：${String(err)}`);}finally{reading.current=false;}},[]);
  useEffect(()=>{mounted.current=true;let active=true;void Promise.all([api.getDownloadSettings(),api.getDownloadTools(),api.getWorkspaceContext("downloader")]).then(([settings,toolStatus,context])=>{if(!active)return;setRequest(value=>({...value,quality:settings.defaultQuality}));setTools(toolStatus);library.current=context.libraryId;}).catch(err=>{if(active)setError(String(err));});
-  const refresh=async()=>{if(reading.current)return;reading.current=true;try{const values=await api.listDownloadTasks();if(active)setTasks(values);}catch(err){if(active)setError(`读取下载队列失败：${String(err)}`);}finally{reading.current=false;}};void refresh();const timer=window.setInterval(()=>void refresh(),2000);
-  return()=>{active=false;mounted.current=false;version.current++;window.clearInterval(timer);};},[]);
+  void refreshTasks();
+  const onTaskEvent=()=>void refreshTasks();
+  window.addEventListener("library-task-started",onTaskEvent);window.addEventListener("library-task-completed",onTaskEvent);
+  return()=>{active=false;mounted.current=false;version.current++;window.removeEventListener("library-task-started",onTaskEvent);window.removeEventListener("library-task-completed",onTaskEvent);};},[refreshTasks]);
+ const hasActiveTasks=tasks.some(task=>task.status==="queued"||task.status==="running");
+ useEffect(()=>{if(!hasActiveTasks)return;const timer=window.setInterval(()=>void refreshTasks(),2000);return()=>window.clearInterval(timer);},[hasActiveTasks,refreshTasks]);
  const parse=async()=>{if(busy)return;const current=++version.current;setBusy(true);setError("");setInfo(null);try{const value=await api.resolveDownload(url.trim());if(mounted.current&&version.current===current){setInfo(value);setPlaylist(new Set());setRequest(previous=>({...previous,url:value.url,format:"best"}));}}catch(err){if(mounted.current&&version.current===current)setError(String(err));}finally{if(mounted.current&&version.current===current)setBusy(false);}};
  const enqueue=async()=>{if(mutation.current||!info||!library.current)return;mutation.current=true;setBusy(true);setError("");try{const urls=info.entries.length?info.entries.filter(item=>playlist.has(item.url)).map(item=>item.url):[info.url];if(!urls.length)throw new Error("请选择播放列表条目");for(const target of urls){await api.startLibraryTask({kind:"download",request:{...request,url:target}},library.current);}window.dispatchEvent(new Event("library-task-started"));if(mounted.current){setTasks(await api.listDownloadTasks());notify(`已加入 ${urls.length} 项下载任务`);}}catch(err){if(mounted.current)setError(String(err));}finally{mutation.current=false;if(mounted.current)setBusy(false);}};
  const action=async(task:LibraryTask,kind:"pause"|"resume"|"cancel"|"open")=>{if(mutation.current)return;mutation.current=true;setPending(task.id);try{if(kind==="pause")await api.pauseDownloadTask(task.id);else if(kind==="resume")await api.resumeDownloadTask(task.id);else if(kind==="cancel")await api.cancelLibraryTask(task.id);else await api.openDownloadOutput(task.id);window.dispatchEvent(new Event("library-task-started"));if(mounted.current)setTasks(await api.listDownloadTasks());}catch(err){notify(String(err),true);}finally{mutation.current=false;if(mounted.current)setPending(null);}};

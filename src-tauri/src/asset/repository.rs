@@ -447,10 +447,10 @@ pub fn search(db: &Connection, request: &CoreSearchRequest) -> Result<Page<Asset
         .map_err(|e| e.to_string())?;
     let mut stmt = db
         .prepare(&format!(
-            "{VIEW} SELECT id {filter} ORDER BY u.updated_at DESC,u.id LIMIT ?6 OFFSET ?7"
+            "{VIEW} SELECT u.id,u.owner_id,u.kind,u.asset_type,u.name,u.description,u.created_at,u.updated_at,u.deleted_at IS NOT NULL {filter} ORDER BY u.updated_at DESC,u.id LIMIT ?6 OFFSET ?7"
         ))
         .map_err(|e| e.to_string())?;
-    let ids = stmt
+    let mut items = stmt
         .query_map(
             params![
                 request.locale,
@@ -461,23 +461,199 @@ pub fn search(db: &Connection, request: &CoreSearchRequest) -> Result<Page<Asset
                 limit as i64,
                 request.offset as i64
             ],
-            |r| r.get::<_, String>(0),
+            |r| {
+                Ok(Asset {
+                    id: r.get(0)?,
+                    origin: CoreOrigin {
+                        id: r.get(1)?,
+                        kind: r.get(2)?,
+                    },
+                    asset_type: r.get(3)?,
+                    name: r.get(4)?,
+                    description: r.get(5)?,
+                    created_at: r.get(6)?,
+                    updated_at: r.get(7)?,
+                    deleted: r.get(8)?,
+                    tags: vec![],
+                    thumbnail: None,
+                })
+            },
         )
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    let mut items = vec![];
-    for id in ids {
-        items.push(read_asset(
-            db,
-            &id.map_err(|e| e.to_string())?,
-            &request.locale,
-        )?);
-    }
+    hydrate_page_assets(db, &mut items, &request.locale)?;
     Ok(Page {
         items,
         total,
         offset: request.offset,
         limit,
     })
+}
+
+fn hydrate_page_assets(db: &Connection, items: &mut [Asset], locale: &str) -> Result<(), String> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let mut legacy_ids = Vec::new();
+    let mut media_ids = Vec::new();
+    let mut entity_ids = Vec::new();
+    for item in items.iter() {
+        match item.origin.kind.as_str() {
+            "legacy" => legacy_ids.push(item.origin.id.clone()),
+            "media" => media_ids.push(item.origin.id.clone()),
+            "entity" => entity_ids.push(item.origin.id.clone()),
+            _ => {}
+        }
+    }
+    let mut tag_map: std::collections::HashMap<(String, String), Vec<String>> =
+        std::collections::HashMap::new();
+    if !legacy_ids.is_empty() {
+        let marks = vec!["?"; legacy_ids.len()].join(",");
+        let sql = format!(
+            "SELECT a.asset_id, t.name FROM localized_tags t JOIN asset_localized_tags a ON a.tag_id=t.id WHERE t.locale=?1 AND a.asset_id IN ({marks}) ORDER BY t.name"
+        );
+        let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(legacy_ids.len() + 1);
+        values.push(rusqlite::types::Value::Text(locale.into()));
+        values.extend(legacy_ids.iter().cloned().map(rusqlite::types::Value::Text));
+        let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(values.iter()), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (owner_id, tag) = row.map_err(|e| e.to_string())?;
+            tag_map
+                .entry(("legacy".into(), owner_id))
+                .or_default()
+                .push(tag);
+        }
+    }
+    if !entity_ids.is_empty() {
+        let marks = vec!["?"; entity_ids.len()].join(",");
+        let sql = format!(
+            "SELECT a.entity_id, t.name FROM localized_tags t JOIN asset_entity_tags a ON a.tag_id=t.id WHERE t.locale=?1 AND a.entity_id IN ({marks}) ORDER BY t.name"
+        );
+        let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(entity_ids.len() + 1);
+        values.push(rusqlite::types::Value::Text(locale.into()));
+        values.extend(entity_ids.iter().cloned().map(rusqlite::types::Value::Text));
+        let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(values.iter()), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (owner_id, tag) = row.map_err(|e| e.to_string())?;
+            tag_map
+                .entry(("entity".into(), owner_id))
+                .or_default()
+                .push(tag);
+        }
+    }
+    if !media_ids.is_empty() && matches!(locale, "zh-CN" | "en") {
+        let marks = vec!["?"; media_ids.len()].join(",");
+        let sql = format!(
+            "SELECT m.entry_id, t.name FROM localized_tags t JOIN media_entry_tags m ON m.tag_id=t.id WHERE m.entry_id IN ({marks}) ORDER BY t.name"
+        );
+        let values: Vec<rusqlite::types::Value> = media_ids
+            .iter()
+            .cloned()
+            .map(rusqlite::types::Value::Text)
+            .collect();
+        let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(values.iter()), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (owner_id, tag) = row.map_err(|e| e.to_string())?;
+            tag_map
+                .entry(("media".into(), owner_id))
+                .or_default()
+                .push(tag);
+        }
+    }
+    let mut thumb_map: std::collections::HashMap<(String, String), SourceFileRef> =
+        std::collections::HashMap::new();
+    if !legacy_ids.is_empty() {
+        let marks = vec!["?"; legacy_ids.len()].join(",");
+        let sql = format!(
+            "SELECT asset_id, kind, id, role FROM (
+               SELECT asset_id, 'image' AS kind, id, 'thumbnail' AS role, is_cover, sort_order, 0 AS priority
+               FROM images WHERE asset_id IN ({marks})
+               UNION ALL
+               SELECT asset_id, 'assetMedia' AS kind, id, 'thumbnail' AS role, is_cover, sort_order, 1 AS priority
+               FROM asset_media WHERE asset_id IN ({marks}) AND thumbnail_rel_path IS NOT NULL
+             ) ORDER BY asset_id, is_cover DESC, priority, sort_order"
+        );
+        let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(legacy_ids.len() * 2);
+        values.extend(legacy_ids.iter().cloned().map(rusqlite::types::Value::Text));
+        values.extend(legacy_ids.iter().cloned().map(rusqlite::types::Value::Text));
+        let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(values.iter()), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    SourceFileRef {
+                        kind: r.get(1)?,
+                        id: r.get(2)?,
+                        role: r.get(3)?,
+                    },
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (owner_id, file_ref) = row.map_err(|e| e.to_string())?;
+            thumb_map
+                .entry(("legacy".into(), owner_id))
+                .or_insert(file_ref);
+        }
+    }
+    if !media_ids.is_empty() {
+        let marks = vec!["?"; media_ids.len()].join(",");
+        let sql = format!(
+            "SELECT entry_id, id, role FROM media_files
+             WHERE entry_id IN ({marks}) AND role IN ('thumbnail','waveform')
+             ORDER BY entry_id, CASE role WHEN 'thumbnail' THEN 0 ELSE 1 END, sort_order"
+        );
+        let values: Vec<rusqlite::types::Value> = media_ids
+            .iter()
+            .cloned()
+            .map(rusqlite::types::Value::Text)
+            .collect();
+        let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(values.iter()), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    SourceFileRef {
+                        kind: "mediaFile".into(),
+                        id: r.get(1)?,
+                        role: r.get(2)?,
+                    },
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (owner_id, file_ref) = row.map_err(|e| e.to_string())?;
+            thumb_map
+                .entry(("media".into(), owner_id))
+                .or_insert(file_ref);
+        }
+    }
+    for item in items.iter_mut() {
+        let key = (item.origin.kind.clone(), item.origin.id.clone());
+        if let Some(tags) = tag_map.remove(&key) {
+            item.tags = tags;
+        }
+        if let Some(thumb) = thumb_map.remove(&key) {
+            item.thumbnail = Some(thumb);
+        }
+    }
+    Ok(())
 }
 
 pub fn get(

@@ -223,16 +223,11 @@ pub fn path(db: &Connection, base: &Path, id: &str) -> Result<(PathBuf, String),
     }
     Ok((full, mime))
 }
-pub fn response(
-    db: &Connection,
-    base: &Path,
-    id: &str,
-) -> Result<tauri::http::Response<Vec<u8>>, String> {
-    let (path, mime) = path(db, base, id)?;
+pub fn file_response(path: &Path, mime: &str) -> Result<tauri::http::Response<Vec<u8>>, String> {
     if !mime.starts_with("image/") {
         return Err("非图片附件请使用系统程序打开".into());
     }
-    if fs::metadata(&path).map_err(|e| e.to_string())?.len() > 100 * 1024 * 1024 {
+    if fs::metadata(path).map_err(|e| e.to_string())?.len() > 100 * 1024 * 1024 {
         return Err("图片附件过大".into());
     }
     tauri::http::Response::builder()
@@ -241,6 +236,16 @@ pub fn response(
         .header("Access-Control-Allow-Origin", "*")
         .body(fs::read(path).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
+}
+
+#[allow(dead_code)]
+pub fn response(
+    db: &Connection,
+    base: &Path,
+    id: &str,
+) -> Result<tauri::http::Response<Vec<u8>>, String> {
+    let (path, mime) = path(db, base, id)?;
+    file_response(&path, &mime)
 }
 
 pub fn purge(

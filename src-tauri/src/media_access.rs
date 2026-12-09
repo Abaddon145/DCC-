@@ -120,7 +120,7 @@ impl PreparedMediaFile {
         }
         Ok((checked, current.sha256))
     }
-    fn open_for_read(&self) -> Result<CheckedMediaFile, String> {
+    pub(crate) fn open_for_read(&self) -> Result<CheckedMediaFile, String> {
         if self.expected.is_some() {
             self.open_for_playback(&|| false)
         } else {

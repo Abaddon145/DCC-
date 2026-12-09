@@ -57,10 +57,13 @@ export function AssetGrid({ items, total, loading, blocked=false, selectedId, on
   const lastIndex = virtualRows.at(-1)?.index ?? 0;
   useEffect(() => { if (!blocked && !loading && items.length < total && lastIndex >= rows - 2) onLoadMore(); }, [blocked,lastIndex, rows, items.length, total, loading, onLoadMore]);
 
+  const matcher = useMemo(() => buildHighlightMatcher(query), [query]);
+
   const content = useMemo(() => virtualRows.map(row => {
-    const slice = items.slice(row.index * columns, row.index * columns + columns);
+    const startIndex = row.index * columns;
+    const slice = items.slice(startIndex, startIndex + columns);
     return <div className={viewMode === "list" ? "asset-list-virtual-row" : "asset-row"} key={row.key} style={{ transform: `translateY(${row.start}px)`, ...(viewMode === "grid" ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : {}) }}>
-      {slice.map(item => { const itemIndex = items.findIndex(value => value.id === item.id); const checked = selectedIds.has(item.id); const interaction = {
+      {slice.map((item, sliceIndex) => { const itemIndex = startIndex + sliceIndex; const checked = selectedIds.has(item.id); const interaction = {
         onContextMenu: (event: React.MouseEvent<HTMLElement>) => { event.preventDefault(); onContextMenu?.(item, event.clientX, event.clientY); },
         onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
         if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
@@ -76,7 +79,7 @@ export function AssetGrid({ items, total, loading, blocked=false, selectedId, on
       if (viewMode === "list") return <article key={item.id} tabIndex={0} role="button" data-asset-id={item.id} className={`asset-list-item ${selectedId === item.id ? "selected" : ""} ${checked ? "multi-selected" : ""}`} onKeyDown={event => { if (!selectionMode && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect(item.id, event.currentTarget); } }} {...interaction}>
         {selectionMode && <button className={`list-select ${checked ? "active" : ""}`} onClick={event => { event.stopPropagation(); onToggleSelect?.(item.id); }}><span>{checked && <Check size={12} />}</span></button>}
         {item.coverImageId ? <ImagePreview imageId={item.coverImageId} alt={item.name} className="asset-list-thumb" /> : item.coverMediaId && item.coverMediaKind ? <MediaCover mediaId={item.coverMediaId} kind={item.coverMediaKind} className="asset-list-thumb" /> : <ImagePreview imageId={null} alt={item.name} className="asset-list-thumb" />}
-        <div className="asset-list-name"><strong><HighlightedText text={item.name} query={query} /></strong>{preferences?.cardFields.category !== false && <span>{item.categoryName || "未分类"}</span>}</div>
+        <div className="asset-list-name"><strong><HighlightedText text={item.name} matcher={matcher} /></strong>{preferences?.cardFields.category !== false && <span>{item.categoryName || "未分类"}</span>}</div>
         {preferences?.cardFields.software !== false && <span className="asset-list-cell">{item.dccTools.join("、") || "—"}</span>}
         {preferences?.cardFields.version !== false && <span className="asset-list-cell">{item.versions.join("、") || "—"}</span>}
         {preferences?.cardFields.format !== false && <span className="asset-list-cell">{item.formats.join("、") || "—"}</span>}
@@ -97,13 +100,13 @@ export function AssetGrid({ items, total, loading, blocked=false, selectedId, on
           {preferences?.cardFields.category !== false && item.categoryName && <span className="category-badge">{item.categoryName}</span>}
         </div>
         <div className="card-body">
-          <h3 title={item.name}><HighlightedText text={item.name} query={query} />{item.languageFallback && <small className="language-fallback" title={item.contentLanguage === "en" ? "暂无中文，显示英文" : "No English version"}>{item.contentLanguage === "en" ? "EN" : "中"}</small>}</h3>
+          <h3 title={item.name}><HighlightedText text={item.name} matcher={matcher} />{item.languageFallback && <small className="language-fallback" title={item.contentLanguage === "en" ? "暂无中文，显示英文" : "No English version"}>{item.contentLanguage === "en" ? "EN" : "中"}</small>}</h3>
           <div className="card-meta">{preferences?.cardFields.software !== false && <span>{item.dccTools[0] || "DCC"}</span>}{preferences?.cardFields.version !== false && item.versions[0] && <span>{item.versions[0]}</span>}{preferences?.cardFields.format !== false && item.formats[0] && <span>{item.formats[0]}</span>}</div>
           <div className="card-bottom-row">{preferences?.cardFields.tags !== false && <div className="card-tags">{item.tags.slice(0, 3).map(tag => <span key={tag}>#{tag}</span>)}</div>}</div>
         </div>
       </article>; })}
     </div>;
-  }), [virtualRows, items, columns, onSelect, onFavorite, onContextMenu, selectedId, selectionMode, selectedIds, onToggleSelect, onPointerDragStart, preferences, viewMode, query, coverHeight]);
+  }), [virtualRows, items, columns, onSelect, onFavorite, onContextMenu, selectedId, selectionMode, selectedIds, onToggleSelect, onPointerDragStart, preferences, viewMode, matcher, coverHeight]);
 
   if (blocked && items.length === 0) return null;
   if (loading && items.length === 0) return <LoadFeedback label="正在读取素材…" skeleton/>;
@@ -111,10 +114,22 @@ export function AssetGrid({ items, total, loading, blocked=false, selectedId, on
   return <div className="virtual-grid" style={{ height: virtualizer.getTotalSize() }}>{content}{loading && <LoadFeedback label="正在读取素材…"/>}</div>;
 }
 
-function HighlightedText({ text, query }: { text: string; query: string }) {
+interface HighlightMatcher {
+  terms: Set<string>;
+  regex: RegExp;
+}
+
+function buildHighlightMatcher(query: string): HighlightMatcher | null {
   const terms = query.match(/[\p{L}\p{N}_-]{2,}/gu)?.filter(term => !term.includes(":")) || [];
-  if (!terms.length) return <>{text}</>;
+  if (!terms.length) return null;
   const escaped = terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const regex = new RegExp(`(${escaped.join("|")})`, "ig");
-  return <>{text.split(regex).map((part,index) => terms.some(term => term.toLowerCase() === part.toLowerCase()) ? <mark key={index}>{part}</mark> : part)}</>;
+  return {
+    terms: new Set(terms.map(term => term.toLowerCase())),
+    regex: new RegExp(`(${escaped.join("|")})`, "ig"),
+  };
+}
+
+function HighlightedText({ text, matcher }: { text: string; matcher: HighlightMatcher | null }) {
+  if (!matcher) return <>{text}</>;
+  return <>{text.split(matcher.regex).map((part,index) => matcher.terms.has(part.toLowerCase()) ? <mark key={index}>{part}</mark> : part)}</>;
 }

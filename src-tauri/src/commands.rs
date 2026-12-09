@@ -100,10 +100,38 @@ pub fn get_selection_labels(
     if ids.len() > 5000 {
         return Err("单次最多读取 5000 项".into());
     }
-    state.with_library(|connection,_| {
-        let sql = if media {"SELECT name FROM media_entries WHERE id=?1"} else {"SELECT COALESCE((SELECT name FROM asset_localizations WHERE asset_id=assets.id AND locale='zh-CN' AND name<>''),name) FROM assets WHERE id=?1"};
-        let mut statement=connection.prepare(sql).map_err(|e|e.to_string())?;
-        Ok(ids.into_iter().map(|id| {let name=statement.query_row([&id],|r|r.get::<_,String>(0)).unwrap_or_default();serde_json::json!({"id":id,"name":name})}).collect())
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    state.with_library(|connection, _| {
+        let mut names = std::collections::HashMap::<String, String>::with_capacity(ids.len());
+        for chunk in ids.chunks(500) {
+            let marks = vec!["?"; chunk.len()].join(",");
+            let sql = if media {
+                format!("SELECT id, name FROM media_entries WHERE id IN ({marks})")
+            } else {
+                format!(
+                    "SELECT a.id, COALESCE(NULLIF(l.name,''), a.name) FROM assets a LEFT JOIN asset_localizations l ON l.asset_id=a.id AND l.locale='zh-CN' WHERE a.id IN ({marks})"
+                )
+            };
+            let mut statement = connection.prepare(&sql).map_err(|e| e.to_string())?;
+            let rows = statement
+                .query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (id, name) = row.map_err(|e| e.to_string())?;
+                names.insert(id, name);
+            }
+        }
+        Ok(ids
+            .into_iter()
+            .map(|id| {
+                let name = names.get(&id).cloned().unwrap_or_default();
+                serde_json::json!({"id": id, "name": name})
+            })
+            .collect())
     })
 }
 

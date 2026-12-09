@@ -201,26 +201,44 @@ fn application_builder(
             let response = if id == "note-preview" {
                 learning::note_preview_runtime::image_route(&state, path)
             } else {
-                state.with_library(|connection, base_dir| {
+                enum ResolvedMedia {
+                    NoteImage(std::path::PathBuf, String),
+                    PreparedMedia(crate::media_access::PreparedMediaFile, String),
+                    Stream(std::path::PathBuf, String),
+                }
+                let resolved = state.with_library(|connection, base_dir| {
                     if id == "note" {
-                        knowledge_files::response(connection, base_dir, variant)
+                        knowledge_files::path(connection, base_dir, variant)
+                            .map(|(file_path, mime)| ResolvedMedia::NoteImage(file_path, mime))
                     } else if id == "library" && variant == "file" {
-                        media_library::protocol_response(
+                        media_library::prepare_protocol_file(
                             connection,
                             base_dir,
                             parts.next().unwrap_or_default(),
-                            range,
                         )
+                        .map(|(prepared, mime)| ResolvedMedia::PreparedMedia(prepared, mime))
                     } else if id == "library" && variant == "bundle" {
                         let entry_id = parts.next().unwrap_or_default();
                         let raw = parts.collect::<Vec<_>>().join("/");
                         let logical =
                             percent_encoding::percent_decode_str(&raw).decode_utf8_lossy();
-                        media_library::bundle_response(
-                            connection, base_dir, entry_id, &logical, range,
-                        )
+                        media_library::resolve_bundle_file(connection, base_dir, entry_id, &logical)
+                            .map(|(file_path, mime)| ResolvedMedia::Stream(file_path, mime))
                     } else {
-                        media::protocol_response(connection, base_dir, id, variant, range)
+                        media::media_path(connection, base_dir, id, variant)
+                            .map(|(file_path, mime)| ResolvedMedia::Stream(file_path, mime))
+                    }
+                });
+                resolved.and_then(|item| match item {
+                    ResolvedMedia::NoteImage(file_path, mime) => {
+                        knowledge_files::file_response(&file_path, &mime)
+                    }
+                    ResolvedMedia::PreparedMedia(prepared, mime) => {
+                        let checked = prepared.open_for_read()?;
+                        media::file_response(&checked, &mime, range)
+                    }
+                    ResolvedMedia::Stream(file_path, mime) => {
+                        media::file_response(&file_path, &mime, range)
                     }
                 })
             };

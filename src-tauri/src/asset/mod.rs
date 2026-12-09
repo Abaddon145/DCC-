@@ -42,9 +42,14 @@ pub(crate) fn migrate_origins(tx: &rusqlite::Connection) -> Result<(), String> {
             }
         }
     }
-    for (kind, table) in [("legacy", "assets"), ("media", "media_entries")] {
+    for (kind, table, column) in [
+        ("legacy", "assets", "legacy_asset_id"),
+        ("media", "media_entries", "media_entry_id"),
+    ] {
         let mut statement = tx
-            .prepare(&format!("SELECT id FROM {table}"))
+            .prepare(&format!(
+                "SELECT t.id FROM {table} t WHERE NOT EXISTS (SELECT 1 FROM asset_core c WHERE c.{column} = t.id)"
+            ))
             .map_err(|e| e.to_string())?;
         // Registration does no filesystem I/O; source IDs and managed paths stay untouched.
         let rows = statement

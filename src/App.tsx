@@ -1,4 +1,3 @@
-import { BrowserCaptureInbox } from "./components/BrowserCaptureInbox";
 import type { BrowserCaptureState } from "./types";
 import { AutomaticBackupService } from "./components/ReliabilitySettings";
 import { LoadFeedback, ReadFailure, WorkspaceBoundary } from "./components/LoadFeedback";
@@ -10,37 +9,24 @@ import { Inbox, ArchiveRestore, AudioLines, BriefcaseBusiness, Box, ChevronDown,
 import { api } from "./lib/api";
 import { GlobalNoteSearch } from "./components/GlobalNoteSearch";
 import { flushWorkspaceEdits } from "./lib/noteSaveGuard";
-import {LearningWorkspace} from "./features/learning/LearningWorkspace";
-import {LearningLibraryHome} from "./features/learning/LearningLibraryHome";
-import LearningImportPanel from "./features/learning/LearningImportPanel";
 import {learningApi} from "./features/learning/api";
 import type {ExcerptReceipt} from "./features/learning/types";
-const KnowledgeWorkspace = lazy(() => import("./components/KnowledgeWorkspace"));
 import type { AssetCard, AssetDetail, AssetInput, BatchAssetUpdate, BatchTranslationReport, ContentLanguage, DeleteRequest, HealthSummary, ImportProgress, LibraryDragPayload, LibraryMeta, LinkCheckProgress, MediaKind, MoveCategoryRequest, MoveResult, ParsedShareText, PersonalizationState, SearchRequest, SmartCollection, SmartCollectionInput, SmartCollectionRule, ViewMode } from "./types";
 import { CategoryTree, categoryDropZone, categoryMoveRequest } from "./components/CategoryTree";
 import { FilterBar } from "./components/FilterBar";
 import { AssetGrid } from "./components/AssetGrid";
 import { DetailPanel } from "./components/DetailPanel";
-import { AssetEditor } from "./components/AssetEditor";
-import { ImportDialog } from "./components/ImportDialog";
-import { FabLibraryDialog } from "./components/FabLibraryDialog";
 import { importTask } from "./components/ImportTaskMap";
 import { QuickAddDialog } from "./components/QuickAddDialog";
 import { BatchToolbar } from "./components/BatchToolbar";
 import { HealthPanel } from "./components/HealthPanel";
-import { StorageSettings } from "./components/StorageSettings";
-import {DownloadWorkspace} from "./features/download/DownloadWorkspace";
-import {AssetScope,AssetBrowser} from "./features/assets/AssetBrowser";
-import { beginEdgeScroll, beginPointerReorder,dragPreviewText, type BeginLibraryPointerDrag, type LibraryDragPoint } from "./lib/drag";
-import { ReferenceBoardHub } from "./components/ReferenceBoardHub";
+import { AssetScope } from "./features/assets/AssetScope";
+import { beginEdgeScroll, beginPointerReorder,dragPreviewText, type BeginLibraryPointerDrag } from "./lib/drag";
 import { ReferenceBoardPicker } from "./components/ReferenceBoardPicker";
-import { TagManager } from "./components/TagManager";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { SmartCollections } from "./components/SmartCollections";
-import { TrashPanel } from "./components/TrashPanel";
-import { ProjectHub,type ProjectLearningContext } from "./components/ProjectHub";
+import type { ProjectLearningContext } from "./components/ProjectHub";
 import { ProjectPicker } from "./components/ProjectPicker";
-import { MediaLibraryView } from "./components/MediaLibraryView";
 import { ResizableContextPane } from "./components/ResizableContextPane";
 import { SearchHelpPopover } from "./components/SearchHelpPopover";
 import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu";
@@ -50,12 +36,29 @@ import { TranslationCostDialog, combineTranslationCosts } from "./components/Tra
 import type { TranslationCostEstimate } from "./types";
 import { isAssetWorkspace, readContextPage, useRequestGate, useWorkspaceState } from "./lib/workspace";
 import { SelectionSummary } from "./components/SelectionSummary";
-import { AiAssistant } from "./components/AiAssistant";
 import { ImageCompareProvider } from "./components/ImageCompare";
 import "./components/Experience.css";
 import type { AiLaunch } from "./lib/ai";
 import { TaskCenter } from "./components/TaskCenter";
 import { applyGlobalPreferences, defaultGlobalPreferences, defaultLibraryPreferences, enabledModules, moduleRegistry, shortcutMatches } from "./lib/personalization";
+
+const KnowledgeWorkspace = lazy(() => import("./components/KnowledgeWorkspace"));
+const LearningWorkspace = lazy(() => import("./features/learning/LearningWorkspace").then(m => ({ default: m.LearningWorkspace })));
+const LearningLibraryHome = lazy(() => import("./features/learning/LearningLibraryHome").then(m => ({ default: m.LearningLibraryHome })));
+const LearningImportPanel = lazy(() => import("./features/learning/LearningImportPanel"));
+const DownloadWorkspace = lazy(() => import("./features/download/DownloadWorkspace").then(m => ({ default: m.DownloadWorkspace })));
+const BrowserCaptureInbox = lazy(() => import("./components/BrowserCaptureInbox").then(m => ({ default: m.BrowserCaptureInbox })));
+const AiAssistant = lazy(() => import("./components/AiAssistant").then(m => ({ default: m.AiAssistant })));
+const MediaLibraryView = lazy(() => import("./components/MediaLibraryView").then(m => ({ default: m.MediaLibraryView })));
+const ProjectHub = lazy(() => import("./components/ProjectHub").then(m => ({ default: m.ProjectHub })));
+const ReferenceBoardHub = lazy(() => import("./components/ReferenceBoardHub").then(m => ({ default: m.ReferenceBoardHub })));
+const TagManager = lazy(() => import("./components/TagManager").then(m => ({ default: m.TagManager })));
+const TrashPanel = lazy(() => import("./components/TrashPanel").then(m => ({ default: m.TrashPanel })));
+const AssetBrowser = lazy(() => import("./features/assets/AssetBrowser").then(m => ({ default: m.AssetBrowser })));
+const AssetEditor = lazy(() => import("./components/AssetEditor").then(m => ({ default: m.AssetEditor })));
+const ImportDialog = lazy(() => import("./components/ImportDialog").then(m => ({ default: m.ImportDialog })));
+const FabLibraryDialog = lazy(() => import("./components/FabLibraryDialog").then(m => ({ default: m.FabLibraryDialog })));
+const StorageSettings = lazy(() => import("./components/StorageSettings").then(m => ({ default: m.StorageSettings })));
 
 const emptyMeta: LibraryMeta = { categories: [], filters: { tags: [], dccTools: [], versions: [], formats: [], licenses: [] }, totalAssets: 0 };
 const initialRequest: SearchRequest = {
@@ -126,14 +129,14 @@ export default function App() {
   const [checkingDetailLink, setCheckingDetailLink] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [contentLanguage, setContentLanguageState] = useState<ContentLanguage>("zh-CN");
-  const [activeDrag, setActiveDrag] = useState<LibraryDragPayload | null>(null);
+  const [activeDrag, setActiveDrag] = useState<(LibraryDragPayload & { x?: number; y?: number }) | null>(null);
   const [detachedBoardId, setDetachedBoardId] = useState<string | null>(null);
   const [referencePicker, setReferencePicker] = useState<{ imageIds: string[]; title: string } | null>(null);
   const [projectPicker, setProjectPicker] = useState<string[] | null>(null);
   const [projectRefreshKey, setProjectRefreshKey] = useState(0);
   const [referenceInitialBoardId, setReferenceInitialBoardId] = useState<string | null>(null);
   const [referenceInitialItemId, setReferenceInitialItemId] = useState<string | null>(null);
-  const [dragPoint, setDragPoint] = useState<LibraryDragPoint | null>(null);
+  const dragPreviewRef = useRef<HTMLDivElement | null>(null);
   const [personalization, setPersonalization] = useState<PersonalizationState>({ global: defaultGlobalPreferences, library: defaultLibraryPreferences });
   const [smartCollections, setSmartCollections] = useState<SmartCollection[]>([]);
   const [activeSmartId, setActiveSmartId] = useState<string | null>(null);
@@ -252,7 +255,7 @@ export default function App() {
 
   useEffect(() => {
     void api.getTranslationSettings().then(settings => { setContentLanguageState(settings.contentLanguage); setRequest(previous => ({ ...previous, contentLanguage: settings.contentLanguage, offset: 0 })); }).catch(() => undefined);
-    void api.getPersonalization().then(value => { setPersonalization(value); applyGlobalPreferences(value.global); const savedContext = value.library.lastContext; const startup = value.library.rememberLastContext && savedContext ? savedContext.view : value.library.startupModule; const startupView = ["browserCapture","imageLibrary","modelLibrary","audioLibrary","videoLibrary","learningLibrary","projects","knowledge","aiAssistant","favorites","recent","tagManager","health","reference","trash"].includes(startup) ? startup as ViewMode : "library"; setView((value.library.rememberWorkspace && (value.library.workspaceContexts?.navigation as {view?:ViewMode})?.view) || startupView); if (value.library.rememberSearch && savedContext) { setQueryInput(savedContext.request.query); setRequest(previous => ({ ...initialRequest, ...savedContext.request, contentLanguage: previous.contentLanguage, offset: 0 })); } else setRequest(previous => ({ ...previous, sort: startupView === "recent" ? "recent" : value.library.defaultSort, favoriteOnly: startupView === "favorites", recentOnly: startupView === "recent" })); }).catch(() => undefined);
+    void api.getPersonalization().then(value => { setPersonalization(value); applyGlobalPreferences(value.global); const savedContext = value.library.lastContext; const startup = value.library.rememberLastContext && savedContext ? savedContext.view : value.library.startupModule; const startupView = ["downloader","browserCapture","imageLibrary","modelLibrary","audioLibrary","videoLibrary","learningLibrary","projects","knowledge","aiAssistant","favorites","recent","tagManager","health","reference","trash"].includes(startup) ? startup as ViewMode : "library"; setView((value.library.rememberWorkspace && (value.library.workspaceContexts?.navigation as {view?:ViewMode})?.view) || startupView); if (value.library.rememberSearch && savedContext) { setQueryInput(savedContext.request.query); setRequest(previous => ({ ...initialRequest, ...savedContext.request, contentLanguage: previous.contentLanguage, offset: 0 })); } else setRequest(previous => ({ ...previous, sort: startupView === "recent" ? "recent" : value.library.defaultSort, favoriteOnly: startupView === "favorites", recentOnly: startupView === "recent" })); }).catch(() => undefined);
     void refreshSmartCollections();
   }, [refreshSmartCollections]);
   useEffect(() => {
@@ -288,7 +291,6 @@ export default function App() {
     else if (!isAssetWorkspace(view) || coreScope !== "normal") return;
     else if (shortcutMatches(event, personalization.global.shortcuts.addAsset || "Ctrl+N")) { event.preventDefault(); setInitialShare(null); setEditor("new"); }
     else if (shortcutMatches(event, personalization.global.shortcuts.quickAdd || "Ctrl+Shift+N")) { event.preventDefault(); setShowQuickAdd(true); }
-    else if (shortcutMatches(event, personalization.global.shortcuts.settings || "Ctrl+,")) { event.preventDefault(); setShowSettings(true); }
     else if (shortcutMatches(event, personalization.global.shortcuts.toggleSelection || "Ctrl+M")) { event.preventDefault(); setSelectionMode(value => !value); setSelectedIds(new Set()); }
   }; window.addEventListener("keydown", handler); return () => window.removeEventListener("keydown", handler); }, [personalization.global.shortcuts, view, coreScope]);
   useEffect(() => () => pointerDragCleanup.current?.(), []);
@@ -314,7 +316,9 @@ export default function App() {
   useEffect(()=>{const node=scrollRef.current;if(!node||!contextReady||!isAssetWorkspace(view))return;let timer:number|undefined;const persist=()=>{const id=assetContextLocation.current;if(id)void api.saveWorkspaceContext(id,view,{request:{...request,offset:0},scroll:node.scrollTop}).catch(()=>undefined)};const changed=()=>{window.clearTimeout(timer);timer=window.setTimeout(persist,500)};node.addEventListener("scroll",changed);return()=>{window.clearTimeout(timer);persist();node.removeEventListener("scroll",changed)}},[view,contextReady,request]);
   useEffect(()=>{if(historyTraversal.current){historyTraversal.current=false;return}setHistory(previous=>{if(previous[historyIndex]===view)return previous;const next=[...previous.slice(0,historyIndex+1),view].slice(-50);setHistoryIndex(next.length-1);return next})},[view]);
   const traverseHistory=(delta:number)=>{const index=historyIndex+delta;if(index<0||index>=history.length)return;void setView(history[index],()=>{historyTraversal.current=true;setHistoryIndex(index);});};
-  useEffect(()=>{const changed=(event:Event)=>{const kind=(event as CustomEvent<import("./types").LibraryTask>).detail?.payload.kind;if(kind==="restore"||kind==="migration"){void libraryChanged();return}void refreshAll();setProjectRefreshKey(value=>value+1)};window.addEventListener("library-task-completed",changed);return()=>window.removeEventListener("library-task-completed",changed)},[refreshMeta,refreshSmartCollections,runSearch,request]);
+  const refreshAllRef = useRef<() => Promise<void>>(async () => {});
+  const libraryChangedRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(()=>{const changed=(event:Event)=>{const kind=(event as CustomEvent<import("./types").LibraryTask>).detail?.payload.kind;if(kind==="restore"||kind==="migration"){void libraryChangedRef.current();return}void refreshAllRef.current();setProjectRefreshKey(value=>value+1)};window.addEventListener("library-task-completed",changed);return()=>window.removeEventListener("library-task-completed",changed)},[]);
   useEffect(() => {
     if (!personalization.library.rememberSearch && !personalization.library.rememberLastContext) return;
     const timer = window.setTimeout(() => {
@@ -501,7 +505,6 @@ export default function App() {
     const finish = (commit: boolean, x = 0, y = 0) => {
       cleanup();
       setActiveDrag(null);
-      setDragPoint(null);
       if (!dragging) return;
       suppressGeneratedClick();
       const accepted = commit && dropLibraryPayloadAt(payload, x, y);
@@ -513,10 +516,13 @@ export default function App() {
       if (!dragging) {
         dragging = true;
         document.body.classList.add("library-pointer-dragging");
-        setActiveDrag(payload);
+        setActiveDrag({ ...payload, x: pointerEvent.clientX, y: pointerEvent.clientY });
       }
       pointerEvent.preventDefault();
-      setDragPoint({ x: pointerEvent.clientX, y: pointerEvent.clientY });
+      if (dragPreviewRef.current) {
+        dragPreviewRef.current.style.left = `${pointerEvent.clientX + 14}px`;
+        dragPreviewRef.current.style.top = `${pointerEvent.clientY + 14}px`;
+      }
       edgeScroll.update({ x: pointerEvent.clientX, y: pointerEvent.clientY });
     };
     const handleUp = (pointerEvent: PointerEvent) => {
@@ -686,12 +692,12 @@ export default function App() {
     setKnowledgeProjectId(null);setKnowledgeInitialId(null);
     librarySaveEpoch.current += 1;
     setActiveLibraryId(null); setEditor(null); setInitialShare(null); setShowQuickAdd(false);
-    setLibraryEpoch(value=>value+1);setHistory(["library"]);setHistoryIndex(0);window.dispatchEvent(new Event("library-location-changed"));detailGate.invalidate();pointerDragCleanup.current?.(); setSelectedId(null); setDetail(null); setSelectedIds(new Set()); setSelectionMode(false); setTranslationReport(null); setActiveDrag(null); setDragPoint(null); setToasts(previous => previous.filter(item => item.kind !== "move")); setView("library"); setQueryInput("");
+    setLibraryEpoch(value=>value+1);setHistory(["library"]);setHistoryIndex(0);window.dispatchEvent(new Event("library-location-changed"));detailGate.invalidate();pointerDragCleanup.current?.(); setSelectedId(null); setDetail(null); setSelectedIds(new Set()); setSelectionMode(false); setTranslationReport(null); setActiveDrag(null); setToasts(previous => previous.filter(item => item.kind !== "move")); setView("library"); setQueryInput("");
     const nextPersonalization = await api.getPersonalization(); setPersonalization(nextPersonalization); applyGlobalPreferences(nextPersonalization.global);
     const context = nextPersonalization.library.lastContext;
     const savedNavigation=nextPersonalization.library.workspaceContexts?.navigation as {view?:ViewMode}|undefined;
     const startup = (nextPersonalization.library.rememberWorkspace??true)&&savedNavigation?.view ? savedNavigation.view : nextPersonalization.library.rememberLastContext && context ? context.view : nextPersonalization.library.startupModule;
-    const startupView = ["browserCapture","imageLibrary","modelLibrary","audioLibrary","videoLibrary","learningLibrary","projects","knowledge","aiAssistant","favorites","recent","tagManager","health","reference","trash"].includes(startup) ? startup as ViewMode : "library";
+    const startupView = ["downloader","browserCapture","imageLibrary","modelLibrary","audioLibrary","videoLibrary","learningLibrary","projects","knowledge","aiAssistant","favorites","recent","tagManager","health","reference","trash"].includes(startup) ? startup as ViewMode : "library";
     setView(startupView);
     const nextRequest = nextPersonalization.library.rememberSearch && context ? { ...context.request, contentLanguage, offset: 0 } : { ...initialRequest, contentLanguage, sort: startupView === "recent" ? "recent" as const : nextPersonalization.library.defaultSort, favoriteOnly: startupView === "favorites", recentOnly: startupView === "recent" };
     setQueryInput(nextRequest.query);
@@ -783,6 +789,16 @@ export default function App() {
       { id: "backup", label: "导出素材库备份", run: () => void exportBackup() },
     ];
     if (enabled.has("favorites")) commands.push({ id: "favorites", label: "前往我的收藏", run: () => changeView("favorites") });
+    if (enabled.has("recent")) commands.push({ id: "recent", label: "前往最近查看", run: () => changeView("recent") });
+    commands.push({ id: "all-assets", label: "切换至全部资产视图", detail: "统一浏览普通素材、媒体、Prompt 与镜头", run: () => { void changeView("library").then(ok => { if (ok) setCoreScope("all"); }); } });
+    if (enabled.has("downloader")) commands.push({ id: "downloader", label: "打开下载中心", detail: "链接解析与后台下载", run: () => changeView("downloader") });
+    if (enabled.has("browserCapture")) commands.push({ id: "browserCapture", label: "打开采集收件箱", detail: "浏览器采集图片与视频", run: () => changeView("browserCapture") });
+    if (enabled.has("imageLibrary")) commands.push({ id: "imageLibrary", label: "打开图片库", run: () => changeView("imageLibrary") });
+    if (enabled.has("modelLibrary")) commands.push({ id: "modelLibrary", label: "打开三维模型库", run: () => changeView("modelLibrary") });
+    if (enabled.has("audioLibrary")) commands.push({ id: "audioLibrary", label: "打开音频库", run: () => changeView("audioLibrary") });
+    if (enabled.has("videoLibrary")) commands.push({ id: "videoLibrary", label: "打开视频库", run: () => changeView("videoLibrary") });
+    if (enabled.has("learningLibrary")) commands.push({ id: "learningLibrary", label: "打开学习库", detail: "管理教程与学习进度", run: () => changeView("learningLibrary") });
+    if (enabled.has("knowledge")) commands.push({ id: "knowledge", label: "打开知识库", detail: "笔记、大纲与导图", run: () => changeView("knowledge") });
     if (enabled.has("projects")) commands.push({ id: "projects", label: "打开创作项目", detail: "项目素材、镜头任务与工程入口", run: () => changeView("projects") });
     if (enabled.has("health")) commands.push({ id: "health", label: "素材库检查", detail: "缺失信息与链接检查", run: () => changeView("health") });
     if (enabled.has("tagManager")) commands.push({ id: "tags", label: "标签管理", run: () => changeView("tagManager") });
@@ -792,6 +808,8 @@ export default function App() {
     smartCollections.forEach(collection => commands.push({ id: `smart-${collection.id}`, label: `智能集合：${collection.name}`, detail: collection.invalidConditions.length ? "条件已失效" : "动态搜索", run: () => void openSmartCollection(collection) }));
     return commands;
   }, [personalization, smartCollections, request, view, activeSmartId]);
+  refreshAllRef.current = refreshAll;
+  libraryChangedRef.current = libraryChanged;
 
   const heading = activeSmartId ? smartCollections.find(item => item.id === activeSmartId)?.name || "智能集合" : view === "favorites" ? "我的收藏" : view === "recent" ? "最近查看" : view === "health" ? "素材库检查" : request.categoryIds.length ? meta.categories.find(c => c.id === request.categoryIds[0])?.name || "素材库" : "全部素材";
   const openAi = (launch: AiLaunch) => { setAiLaunch(launch); changeView("aiAssistant"); };
@@ -839,9 +857,9 @@ export default function App() {
       <div className="sidebar-footer"><TaskCenter notify={notify}/><button onClick={() => setShowSettings(true)}><Settings size={15} />设置中心</button><button onClick={exportBackup}><DatabaseBackup size={15} />导出整库备份</button><button onClick={restoreBackup}><Download size={15} />从备份恢复</button><span>本地素材库 · 离线可用</span></div>
     </aside>
 
-    <main className={`main-content ${selectedId ? "with-detail" : ""} ${view === "reference" ? "reference-mode" : ""}`}><WorkspaceBoundary key={view}>
+    <main className={`main-content ${selectedId ? "with-detail" : ""} ${view === "reference" ? "reference-mode" : ""}`}><WorkspaceBoundary key={view}><Suspense fallback={<LoadFeedback label="正在加载模块…" skeleton/>}>
       {learningTarget?<LearningWorkspace key={`${learningTarget.libraryId}:${learningTarget.courseId}`} libraryId={learningTarget.libraryId} courseId={learningTarget.courseId} projectId={learningTarget.projectId} initialPositionMs={learningTarget.positionMs} sourceFingerprint={learningTarget.sourceFingerprint} backLabel={learningTarget.fromLearningHome?"返回学习库":learningTarget.returnNoteId?"返回笔记":learningTarget.returnBoardId?"返回参考板":undefined} onBack={returnFromLearning} onOpenReceipt={openExcerptReceipt} notify={notify}/>:<>
-      <AssetScope hidden={!isAssetWorkspace(view)} scope={coreScope} onChange={scope=>{setCoreScope(scope);closeAssetDetail();setSelectionMode(false);setSelectedIds(new Set());}} browser={<AssetBrowser key={libraryEpoch} libraryId={activeLibraryId||""} locale={contentLanguage} notify={notify} onOpenOrigin={(origin,type)=>{setCoreScope("normal");if(origin.kind==="legacy"){changeView("library");void selectAsset(origin.id);}else if(origin.kind==="media"){setCoreMediaId(origin.id);void changeView(type==="image"?"imageLibrary":type==="model"?"modelLibrary":type==="audio"?"audioLibrary":"videoLibrary");}}} onOpenNote={enabledIds.has("knowledge")?id=>{setKnowledgeInitialId(id);changeView("knowledge");}:undefined} onOpenProject={enabledIds.has("projects")?id=>{setKnowledgeProjectId(id);changeView("projects");}:undefined}/>}>
+      <AssetScope hidden={!isAssetWorkspace(view)} scope={coreScope} onChange={scope=>{setCoreScope(scope);closeAssetDetail();setSelectionMode(false);setSelectedIds(new Set());}} browser={<Suspense fallback={<LoadFeedback label="正在加载全部资产…" skeleton/>}><AssetBrowser key={libraryEpoch} libraryId={activeLibraryId||""} locale={contentLanguage} notify={notify} onOpenOrigin={(origin,type)=>{setCoreScope("normal");if(origin.kind==="legacy"){changeView("library");void selectAsset(origin.id);}else if(origin.kind==="media"){setCoreMediaId(origin.id);void changeView(type==="image"?"imageLibrary":type==="model"?"modelLibrary":type==="audio"?"audioLibrary":"videoLibrary");}}} onOpenNote={enabledIds.has("knowledge")?id=>{setKnowledgeInitialId(id);changeView("knowledge");}:undefined} onOpenProject={enabledIds.has("projects")?id=>{setKnowledgeProjectId(id);changeView("projects");}:undefined}/></Suspense>}>
       {view === "learningLibrary" ? <LearningLibraryHome key={libraryEpoch} libraryId={activeLibraryId||""} onOrganize={()=>setShowLearningImport(true)} onOpen={(courseId,mediaId)=>{if(activeLibraryId)setLearningTarget({libraryId:activeLibraryId,courseId,mediaId,fromLearningHome:true});}}/> : view === "downloader" ? <DownloadWorkspace key={libraryEpoch} notify={notify} onSettings={()=>{setSettingsTab("download");setShowSettings(true);}} onOpenLibrary={audio=>void changeView(audio?"audioLibrary":"videoLibrary")}/> : view === "browserCapture" ? <BrowserCaptureInbox key={libraryEpoch} notify={notify} canAddProject={enabledIds.has("projects")} canAddBoard={enabledIds.has("reference")} onOpenNote={enabledIds.has("knowledge")?id=>{setKnowledgeInitialId(id);changeView("knowledge");}:undefined}/> : view === "knowledge" ? <Suspense fallback={<LoadFeedback label="正在加载知识库…" skeleton/>}><KnowledgeWorkspace key={libraryEpoch} initialNoteId={knowledgeInitialId} onLearnReference={openNoteLearning} onOpenProject={enabledIds.has("projects")?id=>{setKnowledgeProjectId(id);changeView("projects");}:undefined} notify={notify}/></Suspense> : view === "aiAssistant" ? <AiAssistant key={libraryEpoch} settingsOpen={showSettings} launch={aiLaunch} language={contentLanguage} notify={notify} onChanged={() => { void refreshAll(); setProjectRefreshKey(v => v + 1); }} onSettings={() => setShowSettings(true)} /> : mediaKind ? <MediaLibraryView onLearn={(id)=>void openLearning(id)} key={`${libraryEpoch}-${mediaKind}`} shortcuts={personalization.global.shortcuts} onAi={enabledIds.has("aiAssistant") ? ids => openAi({ kind: "organize", mediaIds: ids }) : undefined} initialEntryId={coreMediaId} onInitialEntryOpened={()=>setCoreMediaId(null)} kind={mediaKind} onNotify={notify} paneWidth={personalization.library.contextPaneWidths[view] || defaultLibraryPreferences.contextPaneWidths[view] || 220} paneCollapsed={personalization.library.collapsedContextPanes.includes(view)} onPaneWidthChange={width => setContextPaneWidth(view, width)} onPaneCollapsedChange={collapsed => setContextPaneCollapsed(view, collapsed)} /> : view === "projects" ? <ProjectHub initialContext={projectReturnContext} onLearn={(id,projectId,context)=>void openLearning(id,projectId,context)} initialMediaId={projectReturnMediaId} onInitialMediaOpened={()=>setProjectReturnMediaId(null)} libraryId={activeLibraryId||""} initialProjectId={knowledgeProjectId} key={libraryEpoch} onAi={enabledIds.has("aiAssistant") ? id => openAi({ kind: "plan", projectId: id }) : undefined} contentLanguage={contentLanguage} notify={notify} refreshKey={projectRefreshKey} onOpenReference={boardId => { setReferenceInitialBoardId(boardId); setReferenceInitialItemId(null); setView("reference"); }} onOpenNote={enabledIds.has("knowledge")?id=>void setView("knowledge",()=>setKnowledgeInitialId(id)):undefined} onEditAsset={id=>{changeView("library");void api.getAsset(id,contentLanguage).then(asset=>{setSelectedId(id);setDetail(asset);setEditor("edit")}).catch(error=>notify(String(error),true))}} /> : view === "reference" ? <ReferenceBoardHub detachedBoardId={detachedBoardId} onDetached={setDetachedBoardId} notify={notify} initialBoardId={referenceInitialBoardId} initialItemId={referenceInitialItemId} onLearnSource={openBoardLearning} /> : view === "tagManager" ? <TagManager notify={notify} onChanged={refreshAll} /> : view === "trash" ? <TrashPanel notify={notify} onChanged={refreshAll} onOpenNote={id=>{setKnowledgeInitialId(id);changeView("knowledge");}} /> : <div className="asset-workspace-layout">
       <ResizableContextPane ariaLabel="素材分类" className="asset-context-pane" width={personalization.library.contextPaneWidths.library || 248} defaultWidth={248} collapsed={personalization.library.collapsedContextPanes.includes("library")} onResizeEnd={width => setContextPaneWidth("library", width)} onCollapsedChange={collapsed => setContextPaneCollapsed("library", collapsed)}>
         <div className="asset-context-heading"><strong>素材导航</strong><span>{meta.totalAssets.toLocaleString("zh-CN")} 项</span></div>
@@ -860,13 +878,16 @@ export default function App() {
       </section></div>}
       </AssetScope>
       </>}
-    </WorkspaceBoundary></main>
+    </Suspense></WorkspaceBoundary></main>
 
     {coreScope === "normal" && !mediaKind && view !== "learningLibrary" && view !== "downloader" && view !== "browserCapture" && view !== "knowledge" && view !== "aiAssistant" && view !== "projects" && view !== "reference" && view !== "tagManager" && view !== "trash" && <>{selectedId && <button className="inspector-backdrop" aria-label="关闭素材详情" onClick={closeAssetDetail} />}<DetailPanel onTranslate={id => void translateSelected([id])} translating={translatingBatch} onAi={enabledIds.has("aiAssistant") ? id => openAi({ kind: "organize", assetIds: [id] }) : undefined} asset={detail} contentLanguage={contentLanguage} loading={detailLoading} onClose={closeAssetDetail} onEdit={() => setEditor("edit")} onDelete={deleteAsset} onFavorite={() => detail && toggleFavorite(detail)} onOpen={async () => { if (!detail) return; try { await api.openShare(detail.id); setDetail(await api.getAsset(detail.id, contentLanguage)); } catch (error) { notify(String(error), true); } }} onSourceOpen={async () => { if (!detail?.sourceUrl) return; try { await api.openExternal(detail.sourceUrl); } catch (error) { notify(String(error), true); } }} onOpenExternal={async url => { try { await api.openExternal(url); } catch (error) { notify(String(error), true); } }} onCopy={async () => { if (!detail) return; try { await api.copyCode(detail.id); notify("提取码已复制"); } catch (error) { notify(String(error), true); } }} onCheckLink={() => void checkDetailLink()} checkingLink={checkingDetailLink} onAddReference={imageIds => setReferencePicker({ imageIds, title: detail?.name || "素材预览图" })} onAddProject={id => setProjectPicker([id])} onCollectMedia={collectAssetMedia} /></>}
-    {editor && <AssetEditor expectedLibraryId={activeLibraryId || undefined} asset={editor === "edit" ? detail : null} contentLanguage={contentLanguage} initialShare={editor === "new" ? initialShare : null} categories={meta.categories} saveShortcut={personalization.global.shortcuts.saveAsset || "Ctrl+S"} onClose={() => { setEditor(null); setInitialShare(null); }} onSave={saveAsset} onRetryTranslation={retrySingleTranslation} onMediaImported={async id=>{setDetail(await api.getAsset(id,contentLanguage));await refreshAll();}} onOpenExisting={id => { setEditor(null); setInitialShare(null); void selectAsset(id); }} />}
-    {showImport && <ImportDialog expectedLibraryId={activeLibraryId || undefined} onClose={() => setShowImport(false)} onImported={() => { void refreshAll(); if (view === "health") void refreshHealth(); }} notify={notify} />}
-    {showFabLibrary && <FabLibraryDialog expectedLibraryId={activeLibraryId || undefined} onClose={() => setShowFabLibrary(false)} onImported={() => { void refreshAll(); if (view === "health") void refreshHealth(); }} notify={notify} />}
-    {showLearningImport&&activeLibraryId&&<LearningImportPanel libraryId={activeLibraryId} onClose={()=>setShowLearningImport(false)}/>}
+    <Suspense fallback={null}>
+      {editor && <AssetEditor expectedLibraryId={activeLibraryId || undefined} asset={editor === "edit" ? detail : null} contentLanguage={contentLanguage} initialShare={editor === "new" ? initialShare : null} categories={meta.categories} saveShortcut={personalization.global.shortcuts.saveAsset || "Ctrl+S"} onClose={() => { setEditor(null); setInitialShare(null); }} onSave={saveAsset} onRetryTranslation={retrySingleTranslation} onMediaImported={async id=>{setDetail(await api.getAsset(id,contentLanguage));await refreshAll();}} onOpenExisting={id => { setEditor(null); setInitialShare(null); void selectAsset(id); }} />}
+      {showImport && <ImportDialog expectedLibraryId={activeLibraryId || undefined} onClose={() => setShowImport(false)} onImported={() => { void refreshAll(); if (view === "health") void refreshHealth(); }} notify={notify} />}
+      {showFabLibrary && <FabLibraryDialog expectedLibraryId={activeLibraryId || undefined} onClose={() => setShowFabLibrary(false)} onImported={() => { void refreshAll(); if (view === "health") void refreshHealth(); }} notify={notify} />}
+      {showLearningImport&&activeLibraryId&&<LearningImportPanel libraryId={activeLibraryId} onClose={()=>setShowLearningImport(false)}/>}
+      {showSettings && <StorageSettings initialTab={settingsTab} onClose={() => {setShowSettings(false);setSettingsTab("appearance");}} onLibraryChanged={libraryChanged} notify={notify} libraryLocked={Boolean(detachedBoardId)} onPersonalizationChanged={personalizationChanged} />}
+    </Suspense>
     {batchCost && <TranslationCostDialog estimate={batchCost.estimate} loading={batchCost.loading} error={batchCost.error} onCancel={cancelBatchCost} onRetry={() => void estimateSelected(batchCost.ids, batchCost.libraryId, batchCost.epoch)} onConfirm={async () => {
       if (batchCost.epoch !== librarySaveEpoch.current || batchCost.libraryId !== activeLibraryId || !batchCost.estimate || batchCost.loading || batchCost.error || batchCost.estimate.wouldExceed) return;
       const ids = batchCost.ids; cancelBatchCost(); setTranslationReport(null); await translateSelected(ids, true);
@@ -874,10 +895,9 @@ export default function App() {
     {(translatingBatch || translationReport) && <TranslationBatchReportDialog report={translationReport} progress={translationProgress} busy={translatingBatch} onClose={() => setTranslationReport(null)} onRetry={ids => void translateSelected(ids)} />}
     {showQuickAdd && <QuickAddDialog onClose={() => setShowQuickAdd(false)} notify={notify} onParsed={parsed => { if (libraryEpoch !== librarySaveEpoch.current) return; setInitialShare(parsed); setShowQuickAdd(false); setEditor("new"); }} onOpenExisting={id => { if (libraryEpoch !== librarySaveEpoch.current) return; setShowQuickAdd(false); selectAsset(id); }} />}
     {categoryEditor && <HierarchyNameDialog kind="分类" editing={Boolean(categoryEditor.id)} name={categoryEditor.name} busy={savingCategory} onNameChange={name => setCategoryEditor(previous => previous && { ...previous, name })} onClose={() => setCategoryEditor(null)} onSubmit={() => void saveCategory()} />}
-    {showSettings && <StorageSettings initialTab={settingsTab} onClose={() => {setShowSettings(false);setSettingsTab("appearance");}} onLibraryChanged={libraryChanged} notify={notify} libraryLocked={Boolean(detachedBoardId)} onPersonalizationChanged={personalizationChanged} />}
     {referencePicker && <ReferenceBoardPicker imageIds={referencePicker.imageIds} title={referencePicker.title} lockedBoardId={detachedBoardId} onClose={() => setReferencePicker(null)} notify={notify} />}
     {projectPicker && <ProjectPicker assetIds={projectPicker} onClose={() => setProjectPicker(null)} onAdded={() => setProjectRefreshKey(value => value + 1)} notify={notify} />}
-    {activeDrag && dragPoint && <div className="library-drag-preview active" style={{ left: dragPoint.x + 14, top: dragPoint.y + 14 }}>{dragPreviewText(activeDrag)}</div>}
+    {activeDrag && activeDrag.x != null && activeDrag.y != null && <div ref={dragPreviewRef} className="library-drag-preview active" style={{ left: activeDrag.x + 14, top: activeDrag.y + 14 }}>{dragPreviewText(activeDrag)}</div>}
     {showCommandPalette && <CommandPalette commands={paletteCommands} onClose={() => setShowCommandPalette(false)} />}
     {assetContextMenu && <ContextMenu {...assetContextMenu} onClose={() => setAssetContextMenu(null)} />}
     <AutomaticBackupService notify={notify}/>

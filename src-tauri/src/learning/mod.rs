@@ -1,20 +1,29 @@
 pub fn migrate(db: &rusqlite::Connection) -> Result<(), String> {
     let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
-    tx.execute_batch(include_str!("schema-v23.sql"))
-        .map_err(|e| e.to_string())?;
-    tx.execute_batch(include_str!("schema-v24.sql"))
-        .map_err(|e| e.to_string())?;
-    tx.execute_batch(include_str!("schema-v25.sql"))
-        .map_err(|e| e.to_string())?;
-    tx.execute_batch(include_str!("schema-v26.sql"))
-        .map_err(|e| e.to_string())?;
-    tx.execute_batch(include_str!("schema-v27.sql"))
-        .map_err(|e| e.to_string())?;
-    tx.execute_batch(include_str!("schema-v28.sql"))
-        .map_err(|e| e.to_string())?;
-    tx.execute_batch(include_str!("schema-v29.sql"))
-        .map_err(|e| e.to_string())?;
-    tx.execute("UPDATE schema_meta SET value='29' WHERE key='schema_version' AND CAST(value AS INTEGER)<29",[]).map_err(|e|e.to_string())?;
+    let initial_version: i64 = tx
+        .query_row(
+            "SELECT CAST(value AS INTEGER) FROM schema_meta WHERE key='schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if initial_version < 29 {
+        tx.execute_batch(include_str!("schema-v23.sql"))
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(include_str!("schema-v24.sql"))
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(include_str!("schema-v25.sql"))
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(include_str!("schema-v26.sql"))
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(include_str!("schema-v27.sql"))
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(include_str!("schema-v28.sql"))
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(include_str!("schema-v29.sql"))
+            .map_err(|e| e.to_string())?;
+        tx.execute("UPDATE schema_meta SET value='29' WHERE key='schema_version' AND CAST(value AS INTEGER)<29",[]).map_err(|e|e.to_string())?;
+    }
     let version: i64 = tx
         .query_row(
             "SELECT CAST(value AS INTEGER) FROM schema_meta WHERE key='schema_version'",

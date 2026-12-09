@@ -653,6 +653,14 @@ impl AppState {
         f(connection, &guard.base_dir)
     }
 
+    pub fn checkpoint_wal_passive(&self) {
+        if let Ok(guard) = self.active.lock() {
+            if let Some(connection) = guard.connection.as_ref() {
+                db::checkpoint_wal_passive(connection);
+            }
+        }
+    }
+
     pub fn with_library_mut<T>(
         &self,
         f: impl FnOnce(&mut Connection, &Path) -> Result<T, String>,

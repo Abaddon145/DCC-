@@ -987,6 +987,8 @@ pub(crate) fn exit_application(app: &tauri::AppHandle, notes_saved: bool) -> Res
         if state.tasks.busy() || state.knowledge_editing.load(Ordering::Acquire) {
             return Err("退出准备期间有新任务或笔记修改，已取消退出".into());
         }
+        state.tasks.flush_pending();
+        state.checkpoint_wal_passive();
         app.exit(0);
         Ok(())
     })();

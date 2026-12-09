@@ -10,7 +10,7 @@ use std::{
 use url::Url;
 use uuid::Uuid;
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 42;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 43;
 pub(crate) const FUTURE_SCHEMA_ERROR: &str = "此素材库由更新版本创建，请使用更新版本打开";
 
 pub(crate) fn schema_version(connection: &Connection) -> Result<u32, String> {
@@ -65,7 +65,8 @@ pub fn open_database(path: &Path) -> Result<Connection, String> {
     {
         return Err("无法启用数据库检查保护，已停止打开".into());
     }
-    if schema_version(&connection)? > CURRENT_SCHEMA_VERSION {
+    let initial_version = schema_version(&connection)?;
+    if initial_version > CURRENT_SCHEMA_VERSION {
         return Err(FUTURE_SCHEMA_ERROR.into());
     }
     connection
@@ -75,11 +76,19 @@ pub fn open_database(path: &Path) -> Result<Connection, String> {
         )
         .map_err(|e| format!("配置数据库失败：{e}"))?;
     connection
-        .execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| format!("配置数据库等待超时失败：{e}"))?;
+    connection
+        .execute_batch(
+            "PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-32000;",
+        )
         .map_err(|e| format!("配置数据库失败：{e}"))?;
     connection
         .query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))
         .map_err(|e| format!("启用 WAL 失败：{e}"))?;
+    if initial_version == CURRENT_SCHEMA_VERSION {
+        return Ok(connection);
+    }
     connection
         .execute_batch(include_str!("schema.sql"))
         .map_err(|e| format!("初始化数据库失败：{e}"))?;
@@ -108,7 +117,38 @@ pub fn open_database(path: &Path) -> Result<Connection, String> {
     crate::downloader::service::migrate(&connection)?;
     crate::asset::migrate(&connection)?;
     crate::learning::migrate(&connection)?;
+    migrate_to_v43(&connection)?;
     Ok(connection)
+}
+
+fn migrate_to_v43(connection: &Connection) -> Result<(), String> {
+    if schema_version(connection)? >= 43 {
+        return Ok(());
+    }
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|e| e.to_string())?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_assets_fab_listing_id ON assets(fab_listing_id) WHERE fab_listing_id <> '';
+         CREATE INDEX IF NOT EXISTS idx_assets_last_viewed_at ON assets(last_viewed_at DESC) WHERE last_viewed_at IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS idx_asset_localized_tags_tag_asset ON asset_localized_tags(tag_id, asset_id);
+         CREATE INDEX IF NOT EXISTS idx_media_entry_tags_tag_entry ON media_entry_tags(tag_id, entry_id);
+         CREATE INDEX IF NOT EXISTS idx_media_entry_assets_asset_entry ON media_entry_assets(asset_id, entry_id);
+         CREATE INDEX IF NOT EXISTS idx_media_entries_primary_file_id ON media_entries(primary_file_id);
+         CREATE INDEX IF NOT EXISTS idx_asset_core_legacy ON asset_core(legacy_asset_id) WHERE legacy_asset_id IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS idx_asset_core_media ON asset_core(media_entry_id) WHERE media_entry_id IS NOT NULL;",
+    )
+    .map_err(|e| format!("升级数据库索引至 v43 失败：{e}"))?;
+    tx.execute(
+        "UPDATE schema_meta SET value='43' WHERE key='schema_version'",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+pub fn checkpoint_wal_passive(connection: &Connection) {
+    let _ = connection.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
 }
 
 fn migrate_to_v2(connection: &Connection) -> Result<(), String> {
@@ -3595,7 +3635,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(version, "42");
+        assert_eq!(version, "43");
         assert_eq!(fab_listing_id, "06003f78-9a59-4fb8-abbc-14dc276f0b4a");
         assert_eq!(link_status, "unknown");
         assert_eq!(localized, "旧素材");

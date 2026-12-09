@@ -1624,12 +1624,11 @@ pub fn link_projects(
     }
     Ok(n)
 }
-pub fn protocol_response(
+pub fn prepare_protocol_file(
     connection: &Connection,
     base_dir: &Path,
     file_id: &str,
-    range: Option<&str>,
-) -> Result<tauri::http::Response<Vec<u8>>, String> {
+) -> Result<(crate::media_access::PreparedMediaFile, String), String> {
     let mime: String = connection
         .query_row(
             "SELECT mime_type FROM media_files WHERE id=?1",
@@ -1639,21 +1638,31 @@ pub fn protocol_response(
         .optional()
         .map_err(|e| e.to_string())?
         .ok_or("媒体文件不存在")?;
-    let path = crate::media_access::resolve_media_file(
+    let prepared = crate::media_access::prepare_media_file(
         connection,
         base_dir,
         file_id,
         &crate::media_access::LocalMediaGrants::local()?,
     )?;
-    media::file_response(&path, &mime, range)
+    Ok((prepared, mime))
 }
-pub fn bundle_response(
+#[allow(dead_code)]
+pub fn protocol_response(
+    connection: &Connection,
+    base_dir: &Path,
+    file_id: &str,
+    range: Option<&str>,
+) -> Result<tauri::http::Response<Vec<u8>>, String> {
+    let (prepared, mime) = prepare_protocol_file(connection, base_dir, file_id)?;
+    let checked = prepared.open_for_read()?;
+    media::file_response(&checked, &mime, range)
+}
+pub fn resolve_bundle_file(
     connection: &Connection,
     base_dir: &Path,
     entry_id: &str,
     logical: &str,
-    range: Option<&str>,
-) -> Result<tauri::http::Response<Vec<u8>>, String> {
+) -> Result<(PathBuf, String), String> {
     let logical = safe_dependency(logical)?
         .to_string_lossy()
         .replace('\\', "/");
@@ -1666,7 +1675,18 @@ pub fn bundle_response(
         .optional()
         .map_err(|e| e.to_string())?
         .ok_or("模型依赖不存在")?;
-    media::file_response(&media::safe_relative(base_dir, &rel)?, &mime, range)
+    Ok((media::safe_relative(base_dir, &rel)?, mime))
+}
+#[allow(dead_code)]
+pub fn bundle_response(
+    connection: &Connection,
+    base_dir: &Path,
+    entry_id: &str,
+    logical: &str,
+    range: Option<&str>,
+) -> Result<tauri::http::Response<Vec<u8>>, String> {
+    let (path, mime) = resolve_bundle_file(connection, base_dir, entry_id, logical)?;
+    media::file_response(&path, &mime, range)
 }
 
 #[cfg(test)]

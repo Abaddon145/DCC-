@@ -193,25 +193,10 @@ pub fn get_core_asset(
         repository::get(db, base, &asset_id, &locale)
     }))?;
     let ids = [asset_id.as_str(), detail.asset.origin.id.as_str()];
-    for task in state.tasks.list(&expected_library_id)? {
-        let full = state.tasks.get(&task.id)?;
-        let payload = serde_json::to_value(&full.payload).map_err(|e| e.to_string())?;
-        if references(&payload, &ids) || full.result.as_ref().is_some_and(|v| references(v, &ids)) {
-            detail.processing_history.push(serde_json::json!({"id":task.id,"label":task.label,"status":task.status,"phase":task.phase,"message":task.message,"updatedAt":task.updated_at}));
-            if detail.processing_history.len() == 40 {
-                break;
-            }
-        }
-    }
+    detail.processing_history = state
+        .tasks
+        .history_for_ids(&expected_library_id, &ids, 40)?;
     Ok(detail)
-}
-fn references(value: &serde_json::Value, ids: &[&str]) -> bool {
-    match value {
-        serde_json::Value::String(s) => ids.contains(&s.as_str()),
-        serde_json::Value::Array(a) => a.iter().any(|v| references(v, ids)),
-        serde_json::Value::Object(o) => o.values().any(|v| references(v, ids)),
-        _ => false,
-    }
 }
 #[tauri::command]
 pub fn get_asset_scan_page(
@@ -343,11 +328,11 @@ mod tests {
     fn scoped_command_rejects_switched_library() {
         assert!(current::<()>(Ok(None)).is_err());
         assert!(uuid("../bad").is_err());
-        assert!(references(
+        assert!(crate::tasks::TaskRegistry::json_references(
             &serde_json::json!({"rows":[{"assetId":"a"}]}),
             &["a"]
         ));
-        assert!(!references(
+        assert!(!crate::tasks::TaskRegistry::json_references(
             &serde_json::json!({"url":"https://example/a"}),
             &["a"]
         ));

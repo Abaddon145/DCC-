@@ -46,7 +46,7 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
             }
         }
         super::migrate_origins(&tx)?;
-        {
+        if upgrade || !has_snapshot {
             let broken: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",

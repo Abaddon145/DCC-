@@ -103,23 +103,35 @@ fn escape_like(value: &str) -> String {
 }
 
 fn term_sql(term: &QueryTerm, _language: &str, values: &mut Vec<Value>) -> Result<String, String> {
-    let needle = format!("%{}%", escape_like(&term.value.to_lowercase()));
     let marker = format!("?{}", values.len() + 1);
-    let sql=match term.field.as_deref() {
-        None => "(SELECT lower(text) FROM asset_search sx WHERE sx.asset_id=a.id) LIKE ? ESCAPE '\\'".into(),
-        Some("name") => format!("(lower(a.name) LIKE {marker} ESCAPE '\\' OR EXISTS(SELECT 1 FROM asset_localizations al WHERE al.asset_id=a.id AND lower(al.name) LIKE {marker} ESCAPE '\\'))"),
-        Some("desc") => format!("(lower(a.description) LIKE {marker} ESCAPE '\\' OR EXISTS(SELECT 1 FROM asset_localizations al WHERE al.asset_id=a.id AND lower(al.description) LIKE {marker} ESCAPE '\\'))"),
-        Some("category") => "lower(COALESCE(c.name,'')) LIKE ? ESCAPE '\\'".into(),
-        Some("author") => "lower(a.author) LIKE ? ESCAPE '\\'".into(),
-        Some("source") => "lower(a.source_url || ' ' || a.share_url) LIKE ? ESCAPE '\\'".into(),
-        Some("license") => format!("(lower(a.license) LIKE {marker} ESCAPE '\\' OR EXISTS(SELECT 1 FROM asset_localizations al WHERE al.asset_id=a.id AND lower(al.license) LIKE {marker} ESCAPE '\\'))"),
-        Some("tag") => "EXISTS(SELECT 1 FROM asset_localized_tags at JOIN localized_tags t ON t.id=at.tag_id WHERE at.asset_id=a.id AND lower(t.name) LIKE ? ESCAPE '\\')".into(),
-        Some("software") => "EXISTS(SELECT 1 FROM json_each(a.dcc_tools_json) j WHERE lower(j.value) LIKE ? ESCAPE '\\')".into(),
-        Some("version") => "EXISTS(SELECT 1 FROM json_each(a.versions_json) j WHERE lower(j.value) LIKE ? ESCAPE '\\')".into(),
-        Some("format") => "EXISTS(SELECT 1 FROM json_each(a.formats_json) j WHERE lower(j.value) LIKE ? ESCAPE '\\')".into(),
-        _ => return Err("搜索字段不受支持".into()),
+    let (sql, bound) = match term.field.as_deref() {
+        None if term.value.chars().count() >= 3 => (
+            format!("a.id IN (SELECT asset_id FROM asset_search WHERE text MATCH {marker})"),
+            format!("\"{}\"", term.value.replace('"', "\"\"")),
+        ),
+        None => (
+            format!("a.id IN (SELECT asset_id FROM asset_search WHERE instr(lower(text), {marker}) > 0)"),
+            term.value.to_lowercase(),
+        ),
+        Some(field) => {
+            let needle = format!("%{}%", escape_like(&term.value.to_lowercase()));
+            let expr = match field {
+                "name" => format!("(lower(a.name) LIKE {marker} ESCAPE '\\' OR EXISTS(SELECT 1 FROM asset_localizations al WHERE al.asset_id=a.id AND lower(al.name) LIKE {marker} ESCAPE '\\'))"),
+                "desc" => format!("(lower(a.description) LIKE {marker} ESCAPE '\\' OR EXISTS(SELECT 1 FROM asset_localizations al WHERE al.asset_id=a.id AND lower(al.description) LIKE {marker} ESCAPE '\\'))"),
+                "category" => format!("lower(COALESCE(c.name,'')) LIKE {marker} ESCAPE '\\'"),
+                "author" => format!("lower(a.author) LIKE {marker} ESCAPE '\\'"),
+                "source" => format!("lower(a.source_url || ' ' || a.share_url) LIKE {marker} ESCAPE '\\'"),
+                "license" => format!("(lower(a.license) LIKE {marker} ESCAPE '\\' OR EXISTS(SELECT 1 FROM asset_localizations al WHERE al.asset_id=a.id AND lower(al.license) LIKE {marker} ESCAPE '\\'))"),
+                "tag" => format!("EXISTS(SELECT 1 FROM asset_localized_tags at JOIN localized_tags t ON t.id=at.tag_id WHERE at.asset_id=a.id AND lower(t.name) LIKE {marker} ESCAPE '\\')"),
+                "software" => format!("EXISTS(SELECT 1 FROM json_each(a.dcc_tools_json) j WHERE lower(j.value) LIKE {marker} ESCAPE '\\')"),
+                "version" => format!("EXISTS(SELECT 1 FROM json_each(a.versions_json) j WHERE lower(j.value) LIKE {marker} ESCAPE '\\')"),
+                "format" => format!("EXISTS(SELECT 1 FROM json_each(a.formats_json) j WHERE lower(j.value) LIKE {marker} ESCAPE '\\')"),
+                _ => return Err("搜索字段不受支持".into()),
+            };
+            (expr, needle)
+        }
     };
-    values.push(Value::Text(needle));
+    values.push(Value::Text(bound));
     Ok(if term.excluded {
         format!("NOT ({sql})")
     } else {
@@ -160,5 +172,18 @@ mod tests {
     fn rejects_unknown_fields_and_broken_quotes() {
         assert!(parse("nope:value").is_err());
         assert!(parse("\"broken").is_err());
+    }
+    #[test]
+    fn compiles_fts_and_short_terms_without_correlated_subquery() {
+        let parsed = parse("材质 unreal -format:fbx").unwrap();
+        let mut values = Vec::new();
+        let clause = sql(&parsed, "zh-CN", &mut values).unwrap().unwrap();
+        assert!(clause.contains("instr(lower(text), ?1) > 0"));
+        assert!(clause.contains("text MATCH ?2"));
+        assert!(clause.contains(
+            "NOT (EXISTS(SELECT 1 FROM json_each(a.formats_json) j WHERE lower(j.value) LIKE ?3"
+        ));
+        assert!(!clause.contains("sx.asset_id=a.id"));
+        assert_eq!(values.len(), 3);
     }
 }
