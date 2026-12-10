@@ -5,7 +5,7 @@ import { recordDiagnostic } from "./lib/diagnostics";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import { AlertCircle, CheckCircle2, Inbox, ArchiveRestore, AudioLines, BriefcaseBusiness, Box, ChevronDown, ChevronRight, Clock3, DatabaseBackup, Download, Film, FolderTree, Grid3X3, Heart, Image, Library, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, ShieldCheck, Sparkles, Tags, Trash2, Upload, X, ZoomIn } from "lucide-react";
+import { AlertCircle, CheckCircle2, Crown, Inbox, ArchiveRestore, AudioLines, BriefcaseBusiness, Box, ChevronDown, ChevronRight, Clock3, DatabaseBackup, Download, Film, FolderTree, Grid3X3, Heart, Image, Library, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, ShieldCheck, Sparkles, Tags, Trash2, Upload, X, ZoomIn } from "lucide-react";
 import { api } from "./lib/api";
 import { GlobalNoteSearch } from "./components/GlobalNoteSearch";
 import { flushWorkspaceEdits } from "./lib/noteSaveGuard";
@@ -40,6 +40,7 @@ import { ImageCompareProvider } from "./components/ImageCompare";
 import "./components/Experience.css";
 import "./styles/studio-ui.css";
 import { QuickLookModal } from "./components/QuickLookModal";
+import { OnboardingWizard, shouldShowOnboarding } from "./components/OnboardingWizard";
 import type { AiLaunch } from "./lib/ai";
 import { TaskCenter } from "./components/TaskCenter";
 import { applyGlobalPreferences, defaultGlobalPreferences, defaultLibraryPreferences, enabledModules, moduleRegistry, shortcutMatches } from "./lib/personalization";
@@ -62,6 +63,7 @@ const ImportDialog = lazy(() => import("./components/ImportDialog").then(m => ({
 const FabLibraryDialog = lazy(() => import("./components/FabLibraryDialog").then(m => ({ default: m.FabLibraryDialog })));
 const StorageSettings = lazy(() => import("./components/StorageSettings").then(m => ({ default: m.StorageSettings })));
 const DccEcosystemModal = lazy(() => import("./components/DccEcosystemModal").then(m => ({ default: m.DccEcosystemModal })));
+const AccountSubscriptionModal = lazy(() => import("./components/AccountSubscriptionModal").then(m => ({ default: m.AccountSubscriptionModal })));
 
 const emptyMeta: LibraryMeta = { categories: [], filters: { tags: [], dccTools: [], versions: [], formats: [], licenses: [] }, totalAssets: 0 };
 const initialRequest: SearchRequest = {
@@ -74,6 +76,15 @@ interface Toast { id: number; message: string; error: boolean; kind?: "move" | "
 export default function App() {
   const [aiLaunch, setAiLaunch] = useState<AiLaunch | undefined>();
   const [dccEcosystemTab, setDccEcosystemTab] = useState<"watch" | "bridge" | null>(null);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => shouldShowOnboarding());
+  const [subscriptionTierLabel, setSubscriptionTierLabel] = useState<string>("免费版");
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void api.getSubscriptionState().then(s => {
+      setSubscriptionTierLabel(s.tier === "studio" ? "Studio" : s.tier === "pro_yearly" || s.tier === "pro_monthly" ? "Pro 订阅" : "免费版");
+    }).catch(() => undefined);
+  }, []);
   const [sidebarRail, setSidebarRail] = useState<boolean>(() => {
     try { return window.localStorage.getItem("stack_sidebar_rail_v1") === "1"; } catch { return false; }
   });
@@ -812,6 +823,8 @@ export default function App() {
       { id: "watchFolders", group: "DCC 生态", label: "零拷贝外部监控目录", detail: "索引本地/NAS CG 贴图与模型目录，不复制原文件", run: () => setDccEcosystemTab("watch") },
       { id: "dccBridge", group: "DCC 生态", label: "UE / Blender 联动桥接", detail: "检测本机 UE 与 Blender 并生成导入脚本", run: () => setDccEcosystemTab("bridge") },
       { id: "settings", group: "系统管理", label: "打开设置中心", shortcut: personalization.global.shortcuts.settings, run: () => setShowSettings(true) },
+      { id: "account", group: "系统管理", label: "账号与订阅中心", detail: "云端账号登录、检查更新、导出客服诊断包", run: () => setShowAccountModal(true) },
+      { id: "onboarding", group: "系统管理", label: "重新打开新手引导向导", detail: "配置素材库磁盘路径与快速导入起点", run: () => setShowOnboarding(true) },
       { id: "backup", group: "系统管理", label: "导出素材库备份", run: () => void exportBackup() },
     ];
     if (enabled.has("favorites")) commands.push({ id: "favorites", group: "工作区导航", label: "前往我的收藏", run: () => changeView("favorites") });
@@ -881,7 +894,7 @@ export default function App() {
         <section className="nav-group"><button className="nav-group-header" onClick={() => toggleModuleGroup("creation")}>{groupCollapsed("creation") ? <ChevronRight size={14} /> : <ChevronDown size={14} />}<span>创作</span></button>{!groupCollapsed("creation") && <div className="nav-group-items">{orderedModules("creation").map(id => renderNavItem(id))}</div>}</section>
         <section className="nav-group"><button className="nav-group-header" onClick={() => toggleModuleGroup("manage")}>{groupCollapsed("manage") ? <ChevronRight size={14} /> : <ChevronDown size={14} />}<span>管理</span></button>{!groupCollapsed("manage") && <div className="nav-group-items">{orderedModules("manage").map(id => renderNavItem(id))}</div>}</section>
       </div>
-      <div className="sidebar-footer"><TaskCenter notify={notify}/><button onClick={() => setShowSettings(true)}><Settings size={15} />设置中心</button><button onClick={exportBackup}><DatabaseBackup size={15} />导出整库备份</button><button onClick={restoreBackup}><Download size={15} />从备份恢复</button><span>本地素材库 · 离线可用</span></div>
+      <div className="sidebar-footer"><TaskCenter notify={notify}/><button onClick={() => setShowAccountModal(true)} title={`账号与订阅（${subscriptionTierLabel}）`}><Crown size={15} />账号 · {subscriptionTierLabel}</button><button onClick={() => setShowSettings(true)}><Settings size={15} />设置中心</button><button onClick={exportBackup}><DatabaseBackup size={15} />导出整库备份</button><button onClick={restoreBackup}><Download size={15} />从备份恢复</button><span>栈藏 v1.0.0 · 本地优先</span></div>
     </aside>
 
     <main className={`main-content ${selectedId ? "with-detail" : ""} ${view === "reference" ? "reference-mode" : ""}`}><WorkspaceBoundary key={view}><Suspense fallback={<LoadFeedback label="正在加载模块…" skeleton/>}>
@@ -946,7 +959,9 @@ export default function App() {
       {showLearningImport&&activeLibraryId&&<LearningImportPanel libraryId={activeLibraryId} onClose={()=>setShowLearningImport(false)}/>}
       {showSettings && <StorageSettings initialTab={settingsTab} onClose={() => {setShowSettings(false);setSettingsTab("appearance");}} onLibraryChanged={libraryChanged} notify={notify} libraryLocked={Boolean(detachedBoardId)} onPersonalizationChanged={personalizationChanged} />}
       {dccEcosystemTab && <DccEcosystemModal initialTab={dccEcosystemTab} onClose={() => setDccEcosystemTab(null)} onNotice={msg => notify(msg)} />}
+      {showAccountModal && <AccountSubscriptionModal onClose={() => setShowAccountModal(false)} notify={notify} onSubscriptionChanged={s => setSubscriptionTierLabel(s.tier === "studio" ? "Studio" : s.tier === "pro_yearly" || s.tier === "pro_monthly" ? "Pro 订阅" : "免费版")} />}
     </Suspense>
+    {showOnboarding && <OnboardingWizard onComplete={() => setShowOnboarding(false)} onOpenAccount={() => setShowAccountModal(true)} onOpenStorageSettings={() => setShowSettings(true)} onOpenWatchFolders={() => setDccEcosystemTab("watch")} onOpenFabSync={() => setShowFabLibrary(true)} />}
     {batchCost && <TranslationCostDialog estimate={batchCost.estimate} loading={batchCost.loading} error={batchCost.error} onCancel={cancelBatchCost} onRetry={() => void estimateSelected(batchCost.ids, batchCost.libraryId, batchCost.epoch)} onConfirm={async () => {
       if (batchCost.epoch !== librarySaveEpoch.current || batchCost.libraryId !== activeLibraryId || !batchCost.estimate || batchCost.loading || batchCost.error || batchCost.estimate.wouldExceed) return;
       const ids = batchCost.ids; cancelBatchCost(); setTranslationReport(null); await translateSelected(ids, true);

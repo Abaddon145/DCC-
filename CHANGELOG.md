@@ -2,6 +2,20 @@
 
 以下按发布顺序记录测试版本；详细边界保留在各版本说明中，未完成 Windows 实机验收的能力不视为正式发布。
 
+## v1.0.0 Commercial GA
+
+### 新增
+
+- 云端订阅账号与权益中心（`AccountSubscriptionModal` + `commercial.rs`）：支持邮箱与令牌安全登录（凭据存入 Windows 凭据管理器）、免费版 / Pro 月订阅 / Pro 年订阅 / Studio 工作室版权益展示、72 小时断网离线宽限授权与一键刷新权益。
+- 应用内版本更新检查、Rust 崩溃钩子与客服诊断包：主进程启动自动注册 `panic_hook` 与 512 KB 滚动脱敏日志；支持通过 HTTPS 更新清单比对 SemVer 版本，支持一键导出含系统/版本/Schema/日志尾部与第三方合规状态的 JSON 诊断包。
+- 首次启动引导向导（`OnboardingWizard`）：新用户首次打开自动引导登录云端账号、将素材库切换至大容量非系统盘，并直达零拷贝监控目录或 Fab 已购库同步。
+- 全部资产（`AssetBrowser`）补齐「多选批量」模式与底部悬浮批量操作岛，支持全选本页与批量关联创作项目。
+- 参考板（`ReferenceBoardWorkspace`）工具栏新增单图透明度滑块（`15%–100%`）与单图备注编辑；创作项目看板（`ProjectHub`）新增任务关键词搜索与高/中/低优先级筛选胶囊。
+
+### 变更
+
+- 任务中心（`TaskCenter`）与浏览器采集收件箱（`BrowserCaptureInbox`）改为事件驱动刷新，消除空闲状态下的持续 1.5s / 10s 定时轮询。商业发行配置与合规手册见 [v1.0.0 商业发行说明](docs/v1.0.0-commercial-release.md)。
+
 ## v0.28.0 Learning Studio
 
 ### 新增

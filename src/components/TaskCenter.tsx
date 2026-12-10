@@ -49,7 +49,7 @@ export function TaskCenter({notify}:{notify:(message:string,error?:boolean)=>voi
   const refresh=useCallback(async()=>{const generation=libraryGeneration.current;if(refreshLock.current===generation||Date.now()<retryAfter.current)return;refreshLock.current=generation;try{const next=await api.listLibraryTasks();if(generation!==libraryGeneration.current)return;setTasks(next);if(api.getTaskWarning){const nextWarning=await api.getTaskWarning();if(generation!==libraryGeneration.current)return;setWarning(nextWarning)}setReadFailed(false)}catch(error){if(generation!==libraryGeneration.current)return;retryAfter.current=Date.now()+30000;setReadFailed(true);notify(`读取任务失败：${String(error)}`,true)}finally{if(refreshLock.current===generation)refreshLock.current=null}},[notify]);
   useEffect(()=>{
     let active=true;const disposes:Array<()=>void>=[];
-    void refresh();const timer=window.setInterval(()=>void refresh(),1500);
+    void refresh();
     void api.queueModelThumbnailTasks().catch(error=>notify(`读取模型缩略图任务失败：${String(error)}`,true));
     const add=(dispose:()=>void)=>{if(active)disposes.push(dispose);else dispose()};
     void listen<string>("learning-close-failed",event=>{if(active)notify(event.payload,true)}).then(add);
@@ -62,11 +62,12 @@ export function TaskCenter({notify}:{notify:(message:string,error?:boolean)=>voi
     })();}).then(add);
     const libraryChanged=()=>{libraryGeneration.current++;retryAfter.current=0;setTasks([]);setSelected(null);setInspected(null);setDetailFailed(false);setDetailLoading(false);setWarning(null);setReadFailed(false);setResultPage(0);void refresh()};
     window.addEventListener("library-task-started",refresh);window.addEventListener("library-location-changed",libraryChanged);
-    return()=>{active=false;window.clearInterval(timer);disposes.forEach(dispose=>dispose());window.removeEventListener("library-task-started",refresh);window.removeEventListener("library-location-changed",libraryChanged)};
+    return()=>{active=false;disposes.forEach(dispose=>dispose());window.removeEventListener("library-task-started",refresh);window.removeEventListener("library-location-changed",libraryChanged)};
   },[refresh,notify]);
+  const running=tasks.filter(task=>["running","queued"].includes(task.status)).length;
+  useEffect(()=>{if(!running)return;const timer=window.setInterval(()=>void refresh(),1800);return()=>window.clearInterval(timer);},[running,refresh]);
   const mutate=async(task:LibraryTask,retry:boolean)=>{if(mutationLock.current)return;mutationLock.current=true;setPending(task.id);try{if(retry){if(task.payload.kind==="translation"||task.payload.kind==="fabImport"||task.payload.kind==="aiAnalyze"){if(!window.confirm("继续可能调用 Fab、在线翻译或 AI 服务并使用额度，是否继续？"))return;}await api.retryLibraryTask(task.id)}else await api.cancelLibraryTask(task.id);await refresh()}catch(error){notify(String(error),true)}finally{mutationLock.current=false;setPending(null)}};
   const pause=async(id:string)=>{if(mutationLock.current)return;mutationLock.current=true;setPending(id);try{await api.pauseDownloadTask(id);await refresh()}catch(error){notify(String(error),true)}finally{mutationLock.current=false;setPending(null)}};
-  const running=tasks.filter(task=>["running","queued"].includes(task.status)).length;
   const thumbnail=tasks.find(task=>task.status==="running"&&task.payload.kind==="modelThumbnail");
   const selectedSummary=tasks.find(task=>task.id===selected);
   useEffect(()=>{setInspected(null);setDetailFailed(false);if(!selected){setDetailLoading(false);return}let active=true;setDetailLoading(true);void api.getLibraryTask(selected).then(task=>{if(active)setInspected(task)}).catch(error=>{if(active){setDetailFailed(true);notify(String(error),true)}}).finally(()=>{if(active)setDetailLoading(false)});return()=>{active=false}},[selected,selectedSummary?.updatedAt,selectedSummary?.status,detailRefresh,notify]);

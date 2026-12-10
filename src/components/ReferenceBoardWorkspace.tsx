@@ -262,6 +262,39 @@ export function ReferenceBoardWorkspace({ initialBoard, initialItemId, floating 
     <button title="水平翻转 (H)" disabled={!selectedIds.size} onClick={() => toggleSelectedProp("flipX")}><FlipHorizontal2 size={16} /></button>
     <button title="垂直翻转 (V)" disabled={!selectedIds.size} onClick={() => toggleSelectedProp("flipY")}><FlipVertical2 size={16} /></button>
     <button title={selectedAllLocked ? "解锁所选 (L)" : "锁定所选 (L)"} disabled={!selectedIds.size} className={selectedAllLocked ? "active" : ""} onClick={() => toggleSelectedProp("locked")}>{selectedAllLocked ? <Unlock size={16} /> : <Lock size={16} />}</button>
+    {selectedIds.size === 1 && (() => {
+      const sel = board.items.find(i => selectedIds.has(i.id));
+      if (!sel) return null;
+      return <>
+        <label title="调整选中图片透明度" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--muted)" }}>
+          透明度
+          <input
+            type="range"
+            aria-label="单图透明度"
+            min={15}
+            max={100}
+            step={5}
+            value={Math.round((sel.opacity ?? 1) * 100)}
+            style={{ width: 64, accentColor: "var(--accent)" }}
+            onChange={event => {
+              const nextOpacity = Number(event.target.value) / 100;
+              commitItems(board.items, board.items.map(i => i.id === sel.id ? { ...i, opacity: nextOpacity } : i));
+            }}
+          />
+        </label>
+        <button
+          title={sel.note ? `备注：${sel.note}` : "编辑图片备注"}
+          onClick={() => {
+            const nextNote = window.prompt("编辑图片备注（悬停参考图时显示）", sel.note || "");
+            if (nextNote !== null) {
+              commitItems(board.items, board.items.map(i => i.id === sel.id ? { ...i, note: nextNote.trim() } : i));
+            }
+          }}
+        >
+          备注
+        </button>
+      </>;
+    })()}
     {selectedIds.size >= 2 && <>
       <button title="左对齐" onClick={() => align("left")}><AlignStartVertical size={16} /></button>
       <button title="水平居中对齐" onClick={() => align("centerX")}><AlignCenterHorizontal size={16} /></button>

@@ -6,6 +6,7 @@ mod backup;
 mod bilingual;
 mod browser_capture;
 mod commands;
+mod commercial;
 mod db;
 mod dcc_bridge;
 mod downloader;
@@ -173,6 +174,11 @@ pub fn run() {
             return;
         }
     };
+    if let Ok(log_dir) =
+        state.with_active_mut(|a| Ok(a.base_dir.join(".dcc").join("runtime").join("logs")))
+    {
+        commercial::install_panic_hook(log_dir);
+    }
     application_builder(state, None)
         .run(context)
         .expect("运行 Tauri 应用失败");
@@ -598,6 +604,13 @@ fn application_builder(
                     reliability::recover_interrupted_restore,
                     reliability::list_recovery_notes,
                     reliability::export_diagnostics,
+                    commercial::get_subscription_state,
+                    commercial::sign_in_subscription_account,
+                    commercial::refresh_subscription_entitlements,
+                    commercial::sign_out_subscription_account,
+                    commercial::check_app_update_manifest,
+                    commercial::get_third_party_compliance_status,
+                    commercial::export_support_diagnostics,
                     reliability::add_project_checklist,
                     reliability::list_workflow_templates,
                     reliability::save_workflow_template,

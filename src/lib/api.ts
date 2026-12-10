@@ -231,4 +231,11 @@ export const api = {
   ,listInstalledDccApps: () => invoke<import("../types").InstalledDccApp[]>("list_installed_dcc_apps")
   ,sendMediaToUeProject: (entryIds: string[], uprojectPath: string, subfolder = "DCCLibrary") => invoke<import("../types").BridgeTransferResult>("send_media_to_ue_project", { entryIds, uprojectPath, subfolder })
   ,exportBlenderBridgeScript: (entryIds: string[], launchBlender = false, blenderExecutable?: string) => invoke<import("../types").BridgeTransferResult>("export_blender_bridge_script", { entryIds, launchBlender, blenderExecutable: blenderExecutable ?? null })
+  ,getSubscriptionState: () => invoke<import("../types").SubscriptionState>("get_subscription_state")
+  ,signInSubscriptionAccount: (email: string, passwordOrToken: string, authEndpoint?: string, tierHint?: import("../types").SubscriptionTier) => invoke<import("../types").SubscriptionState>("sign_in_subscription_account", { email, passwordOrToken, authEndpoint: authEndpoint ?? null, tierHint: tierHint ?? null })
+  ,refreshSubscriptionEntitlements: () => invoke<import("../types").SubscriptionState>("refresh_subscription_entitlements")
+  ,signOutSubscriptionAccount: () => invoke<import("../types").SubscriptionState>("sign_out_subscription_account")
+  ,checkAppUpdateManifest: (manifestUrl?: string) => invoke<import("../types").AppUpdateCheckResult>("check_app_update_manifest", { manifestUrl: manifestUrl ?? null })
+  ,getThirdPartyComplianceStatus: () => invoke<import("../types").ThirdPartyToolCompliance[]>("get_third_party_compliance_status")
+  ,exportSupportDiagnostics: (destinationPath?: string) => invoke<import("../types").SupportDiagnosticsBundle>("export_support_diagnostics", { destinationPath: destinationPath ?? null })
 };

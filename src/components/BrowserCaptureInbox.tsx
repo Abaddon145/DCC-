@@ -31,10 +31,12 @@ export function BrowserCaptureInbox({ notify, onOpenNote, canAddProject=true, ca
   useEffect(()=>{void refresh();},[refresh]);
   useEffect(()=>{
     let active=true; let dispose:(()=>void)|undefined;
-    void listen<BrowserCaptureState>("browser-capture-state",event=>{if(active){setConnection(event.payload);setLibraryName(event.payload.name);}}).then(fn=>{if(active)dispose=fn;else fn();});
-    let refreshAfter=0;
-    const timer=window.setInterval(()=>{if(Date.now()>refreshAfter){refreshAfter=Date.now()+10000;void refresh();}},10000);
-    return()=>{active=false;dispose?.();window.clearInterval(timer);};
+    void listen<BrowserCaptureState>("browser-capture-state",event=>{
+      if(!active)return;
+      setConnection(event.payload);setLibraryName(event.payload.name);
+      if(event.payload.submitted)void refresh();
+    }).then(fn=>{if(active)dispose=fn;else fn();});
+    return()=>{active=false;dispose?.();};
   },[refresh]);
   const run=async(action:()=>Promise<void>)=>{
     if(mutation.current)return;mutation.current=true;setBusy(true);

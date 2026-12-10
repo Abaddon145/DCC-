@@ -620,3 +620,42 @@ export interface BridgeTransferResult {
   scriptPath: string | null;
   message: string;
 }
+export type SubscriptionTier = "free" | "pro_monthly" | "pro_yearly" | "studio";
+export interface SubscriptionState {
+  signedIn: boolean;
+  email: string | null;
+  displayName: string | null;
+  tier: SubscriptionTier;
+  status: string;
+  expiresAt: number | null;
+  lastVerifiedAt: number | null;
+  offlineGraceActive: boolean;
+  authEndpoint: string;
+  features: string[];
+}
+export interface AppUpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseNotes: string;
+  downloadUrl: string | null;
+  checkedAt: string;
+}
+export interface ThirdPartyToolCompliance {
+  name: string;
+  license: string;
+  distribution: string;
+  status: string;
+  note: string;
+}
+export interface SupportDiagnosticsBundle {
+  generatedAt: string;
+  appVersion: string;
+  schemaVersion: string;
+  os: string;
+  arch: string;
+  subscriptionTier: SubscriptionTier;
+  recentLogs: string[];
+  compliance: ThirdPartyToolCompliance[];
+  exportedPath: string | null;
+}
