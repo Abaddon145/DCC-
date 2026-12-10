@@ -229,92 +229,68 @@ export function DccEcosystemModal({
 
   return (
     <div
+      className="studio-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="零拷贝监控目录与 DCC 联动桥接"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 80,
-        background: "rgba(9, 12, 18, 0.72)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 20,
-      }}
     >
-      <div
-        className="card"
-        style={{
-          width: "min(980px, 95vw)",
-          maxHeight: "88vh",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 14,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "14px 18px",
-            borderBottom: "1px solid var(--border)",
-            gap: 12,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <strong style={{ fontSize: 15 }}>DCC 生态联动中心</strong>
-            <button
-              type="button"
-              className={tab === "watch" ? "btn btn-primary" : "btn"}
-              onClick={() => setTab("watch")}
-            >
-              零拷贝监控目录 ({folders.length})
-            </button>
-            <button
-              type="button"
-              className={tab === "bridge" ? "btn btn-primary" : "btn"}
-              onClick={() => setTab("bridge")}
-            >
-              UE / Blender 桥接
-            </button>
+      <div className="studio-modal-card">
+        <div className="studio-modal-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>DCC 生态联动中心</strong>
+            <div className="studio-segmented" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "watch"}
+                className={tab === "watch" ? "active" : ""}
+                onClick={() => setTab("watch")}
+              >
+                零拷贝监控目录 ({folders.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "bridge"}
+                className={tab === "bridge" ? "active" : ""}
+                onClick={() => setTab("bridge")}
+              >
+                UE / Blender 桥接
+              </button>
+            </div>
           </div>
-          <button type="button" className="btn" onClick={onClose}>关闭</button>
+          <button type="button" className="secondary-button" onClick={onClose}>关闭</button>
         </div>
 
         {error && (
-          <div style={{ padding: "8px 18px", background: "rgba(220, 60, 60, 0.14)", color: "#ff8585", fontSize: 13 }}>
+          <div style={{ padding: "9px 18px", background: "rgba(239, 108, 115, 0.14)", borderBottom: "1px solid rgba(239, 108, 115, 0.3)", color: "#ff9b9f", fontSize: 12.5 }}>
             {error}
           </div>
         )}
 
         {tab === "watch" ? (
-          <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", minHeight: 440, flex: 1, overflow: "hidden" }}>
-            <div style={{ borderRight: "1px solid var(--border)", padding: 14, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleAddWatchFolder()}>
+          <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", minHeight: 450, flex: 1, overflow: "hidden" }}>
+            <div style={{ borderRight: "1px solid var(--border)", padding: 14, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10, background: "rgba(0,0,0,0.12)" }}>
+              <button type="button" className="primary-button" disabled={busy} onClick={() => void handleAddWatchFolder()}>
                 + 添加外部监控目录
               </button>
-              <p className="muted" style={{ fontSize: 12, margin: 0, lineHeight: 1.5 }}>
+              <p className="muted" style={{ fontSize: 12, margin: 0, lineHeight: 1.55 }}>
                 零拷贝索引外部硬盘/NAS/工程中的贴图（含 TGA/HDR/EXR/DDS/PSD）、3D 模型与音视频，不复制原文件。
               </p>
               {folders.length === 0 ? (
-                <div className="muted" style={{ fontSize: 13, padding: "18px 6px" }}>尚未添加监控目录</div>
+                <div className="muted" style={{ fontSize: 12.5, padding: "20px 6px", textAlign: "center" }}>尚未添加监控目录</div>
               ) : (
                 folders.map((folder) => (
                   <div
                     key={folder.id}
                     onClick={() => setActiveFolderId(folder.id)}
                     style={{
-                      padding: 10,
+                      padding: 11,
                       borderRadius: 10,
                       cursor: "pointer",
                       border: folder.id === activeFolderId ? "1px solid var(--accent)" : "1px solid var(--border)",
-                      background: folder.id === activeFolderId ? "rgba(88, 130, 255, 0.1)" : "transparent",
+                      background: folder.id === activeFolderId ? "var(--accent-bg)" : "rgba(255,255,255,0.02)",
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
@@ -323,12 +299,12 @@ export function DccEcosystemModal({
                     </div>
                     <div className="muted" style={{ fontSize: 11, marginTop: 4, wordBreak: "break-all" }}>{folder.path}</div>
                     {folder.missingCount > 0 && (
-                      <div style={{ fontSize: 11, color: "#f5b041", marginTop: 4 }}>缺失 {folder.missingCount} 个文件</div>
+                      <div style={{ fontSize: 11, color: "var(--accent-bright)", marginTop: 4 }}>缺失 {folder.missingCount} 个文件</div>
                     )}
                     <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                      <button type="button" className="btn" style={{ padding: "3px 8px", fontSize: 11 }} disabled={busy} onClick={(e) => { e.stopPropagation(); void handleScanFolder(folder.id); }}>刷新扫描</button>
-                      <button type="button" className="btn" style={{ padding: "3px 8px", fontSize: 11 }} disabled={busy} onClick={(e) => { e.stopPropagation(); void handleRelinkFolder(folder.id); }}>重定位</button>
-                      <button type="button" className="btn" style={{ padding: "3px 8px", fontSize: 11 }} disabled={busy} onClick={(e) => { e.stopPropagation(); void handleRemoveFolder(folder.id); }}>移除</button>
+                      <button type="button" className="secondary-button" style={{ height: 26, padding: "0 8px", fontSize: 11 }} disabled={busy} onClick={(e) => { e.stopPropagation(); void handleScanFolder(folder.id); }}>刷新扫描</button>
+                      <button type="button" className="secondary-button" style={{ height: 26, padding: "0 8px", fontSize: 11 }} disabled={busy} onClick={(e) => { e.stopPropagation(); void handleRelinkFolder(folder.id); }}>重定位</button>
+                      <button type="button" className="secondary-button danger" style={{ height: 26, padding: "0 8px", fontSize: 11 }} disabled={busy} onClick={(e) => { e.stopPropagation(); void handleRemoveFolder(folder.id); }}>移除</button>
                     </div>
                   </div>
                 ))
@@ -341,23 +317,24 @@ export function DccEcosystemModal({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="搜索监控目录中的文件名或子路径..."
-                  style={{ flex: 1, minWidth: 200 }}
+                  style={{ flex: 1, minWidth: 200, height: 34, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border-light)", background: "var(--field)", color: "var(--text-primary)" }}
                 />
-                {CATEGORY_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    className={category === opt.key ? "btn btn-primary" : "btn"}
-                    style={{ padding: "5px 10px", fontSize: 12 }}
-                    onClick={() => setCategory(opt.key)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                <div className="studio-segmented">
+                  {CATEGORY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      className={category === opt.key ? "active" : ""}
+                      onClick={() => setCategory(opt.key)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               {activeFolder ? (
                 files.length === 0 ? (
-                  <div className="muted" style={{ padding: 24, textAlign: "center" }}>当前筛选条件下没有索引文件</div>
+                  <div className="muted" style={{ padding: 28, textAlign: "center" }}>当前筛选条件下没有索引文件</div>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {files.map((f) => (
@@ -368,26 +345,27 @@ export function DccEcosystemModal({
                           alignItems: "center",
                           justifyContent: "space-between",
                           gap: 10,
-                          padding: "8px 10px",
+                          padding: "9px 11px",
                           border: "1px solid var(--border)",
-                          borderRadius: 8,
+                          borderRadius: 9,
+                          background: "rgba(255,255,255,0.02)",
                           opacity: f.available ? 1 : 0.55,
                         }}
                       >
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {f.filename}
-                            {!f.available && <span style={{ color: "#f5b041", marginLeft: 8, fontSize: 11 }}>[原文件已移动/缺失]</span>}
+                            {!f.available && <span style={{ color: "var(--accent-bright)", marginLeft: 8, fontSize: 11 }}>[原文件已移动/缺失]</span>}
                           </div>
-                          <div className="muted" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          <div className="muted" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
                             {f.relativePath} · .{f.extension.toUpperCase()} · {formatSize(f.fileSize)}
                           </div>
                         </div>
                         {onImportWatchFile && f.available && (
                           <button
                             type="button"
-                            className="btn"
-                            style={{ padding: "4px 10px", fontSize: 12, flexShrink: 0 }}
+                            className="secondary-button"
+                            style={{ height: 28, padding: "0 10px", fontSize: 12, flexShrink: 0 }}
                             onClick={() => onImportWatchFile(f.fullPath, f.category)}
                           >
                             导入到素材库
@@ -398,13 +376,13 @@ export function DccEcosystemModal({
                   </div>
                 )
               ) : (
-                <div className="muted" style={{ padding: 24, textAlign: "center" }}>请先在左侧添加或选择一个外部监控目录</div>
+                <div className="muted" style={{ padding: 28, textAlign: "center" }}>请先在左侧添加或选择一个外部监控目录</div>
               )}
             </div>
           </div>
         ) : (
           <div style={{ padding: 18, overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "rgba(128,128,128,0.06)" }}>
+            <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "rgba(255,255,255,0.02)" }}>
               <div style={{ fontSize: 13, fontWeight: 600 }}>
                 当前待发送素材：{selectedEntryIds.length} 项
               </div>
@@ -415,23 +393,24 @@ export function DccEcosystemModal({
                 </div>
               ) : (
                 <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                  提示：在图片或 3D 模型库中打开任意素材详情（或批量勾选素材）后再点击「发送到 UE / Blender」，即可直接带入此处。
+                  提示：在图片或 3D 模型库中打开任意素材详情（或批量勾选素材）后再点击「UE / Blender」，即可直接带入此处。
                 </div>
               )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-              <div style={{ padding: 14, borderRadius: 10, border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ padding: 16, borderRadius: 12, border: "1px solid var(--border)", background: "rgba(255,255,255,0.015)", display: "flex", flexDirection: "column", gap: 10 }}>
                 <strong style={{ fontSize: 14 }}>Unreal Engine 工程联动</strong>
                 <div className="muted" style={{ fontSize: 12 }}>
                   本机已检测 UE 引擎：{ueApps.length > 0 ? ueApps.map((a) => a.name).join(" / ") : "未在默认 Epic Games 目录检测到"}
                 </div>
                 {ueTargets.length > 0 && (
-                  <label style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 4 }}>
+                  <label style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 5 }}>
                     快捷选择已关联的 UE 工程
                     <select
                       value={uprojectPath}
                       onChange={(e) => setUprojectPath(e.target.value)}
+                      style={{ height: 34, padding: "0 8px", borderRadius: 8, border: "1px solid var(--border-light)", background: "var(--field)", color: "var(--text-primary)" }}
                     >
                       <option value="">-- 手动选择或输入 .uproject 路径 --</option>
                       {ueTargets.map((t) => (
@@ -447,21 +426,23 @@ export function DccEcosystemModal({
                     value={uprojectPath}
                     onChange={(e) => setUprojectPath(e.target.value)}
                     placeholder="D:\UEProjects\MyGame\MyGame.uproject"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, height: 34, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border-light)", background: "var(--field)", color: "var(--text-primary)" }}
                   />
-                  <button type="button" className="btn" onClick={() => void handlePickUproject()}>浏览</button>
+                  <button type="button" className="secondary-button" onClick={() => void handlePickUproject()}>浏览</button>
                 </div>
-                <label style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 4 }}>
+                <label style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 5 }}>
                   导入到 Content 子目录
                   <input
                     value={ueSubfolder}
                     onChange={(e) => setUeSubfolder(e.target.value)}
                     placeholder="DCCLibrary"
+                    style={{ height: 34, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border-light)", background: "var(--field)", color: "var(--text-primary)" }}
                   />
                 </label>
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="primary-button"
+                  style={{ marginTop: "auto" }}
                   disabled={busy || selectedEntryIds.length === 0}
                   onClick={() => void handleSendToUe()}
                 >
@@ -469,15 +450,19 @@ export function DccEcosystemModal({
                 </button>
               </div>
 
-              <div style={{ padding: 14, borderRadius: 10, border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ padding: 16, borderRadius: 12, border: "1px solid var(--border)", background: "rgba(255,255,255,0.015)", display: "flex", flexDirection: "column", gap: 10 }}>
                 <strong style={{ fontSize: 14 }}>Blender 资产联动</strong>
-                <div className="muted" style={{ fontSize: 12 }}>
+                <div className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>
                   自动生成 `bpy` 导入脚本，支持 GLB/GLTF/FBX/OBJ/STL 与贴图材质自动加载。
                 </div>
-                <label style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 4 }}>
+                <label style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 5 }}>
                   本机 Blender 可执行文件
                   {blenderApps.length > 0 ? (
-                    <select value={selectedBlender} onChange={(e) => setSelectedBlender(e.target.value)}>
+                    <select
+                      value={selectedBlender}
+                      onChange={(e) => setSelectedBlender(e.target.value)}
+                      style={{ height: 34, padding: "0 8px", borderRadius: 8, border: "1px solid var(--border-light)", background: "var(--field)", color: "var(--text-primary)" }}
+                    >
                       {blenderApps.map((b) => (
                         <option key={b.executable} value={b.executable}>{b.name}</option>
                       ))}
@@ -487,21 +472,22 @@ export function DccEcosystemModal({
                       value={selectedBlender}
                       onChange={(e) => setSelectedBlender(e.target.value)}
                       placeholder="未检测到默认安装路径，可手动填写 blender.exe 路径"
+                      style={{ height: 34, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border-light)", background: "var(--field)", color: "var(--text-primary)" }}
                     />
                   )}
                 </label>
                 <div style={{ display: "flex", gap: 8, marginTop: "auto", flexWrap: "wrap" }}>
                   <button
                     type="button"
-                    className="btn"
+                    className="secondary-button"
                     disabled={busy || selectedEntryIds.length === 0}
                     onClick={() => void handleSendToBlender(false)}
                   >
-                    仅生成 Blender Python 脚本
+                    仅生成 Python 脚本
                   </button>
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="primary-button"
                     disabled={busy || selectedEntryIds.length === 0}
                     onClick={() => void handleSendToBlender(true)}
                   >
@@ -512,8 +498,8 @@ export function DccEcosystemModal({
             </div>
 
             {bridgeResult && (
-              <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--accent)", background: "rgba(88, 130, 255, 0.08)", fontSize: 12 }}>
-                <div style={{ fontWeight: 600 }}>{bridgeResult.message}</div>
+              <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--accent)", background: "var(--accent-bg)", fontSize: 12 }}>
+                <div style={{ fontWeight: 600, color: "var(--accent-bright)" }}>{bridgeResult.message}</div>
                 {bridgeResult.scriptPath && (
                   <div className="muted" style={{ marginTop: 4, wordBreak: "break-all" }}>
                     脚本位置：{bridgeResult.scriptPath}

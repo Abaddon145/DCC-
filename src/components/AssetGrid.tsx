@@ -25,20 +25,23 @@ interface Props {
   onPointerDragStart?: BeginLibraryPointerDrag;
   preferences?: LibraryPreferences;
   query?: string;
+  gridZoom?: number;
+  onQuickLook?: (index: number) => void;
 }
 
 export function assetIdsForDrag(itemId: string, selectionMode: boolean, selectedIds: Set<string>) {
   return selectionMode && selectedIds.has(itemId) ? [...selectedIds] : [itemId];
 }
 
-export function AssetGrid({ items, total, loading, blocked=false, selectedId, onSelect, onFavorite, onContextMenu, onLoadMore, scrollRef, selectionMode = false, selectedIds = new Set(), onToggleSelect, onPointerDragStart, preferences, query = "" }: Props) {
+export function AssetGrid({ items, total, loading, blocked=false, selectedId, onSelect, onFavorite, onContextMenu, onLoadMore, scrollRef, selectionMode = false, selectedIds = new Set(), onToggleSelect, onPointerDragStart, preferences, query = "", gridZoom, onQuickLook }: Props) {
   const [width, setWidth] = useState(900);
   const lastSelected = useRef<number | null>(null);
   const viewMode = preferences?.assetView || "grid";
-  const cardWidth = preferences?.cardSize === "small" ? 190 : preferences?.cardSize === "large" ? 330 : 252;
+  const defaultCardWidth = preferences?.cardSize === "small" ? 190 : preferences?.cardSize === "large" ? 330 : 252;
+  const cardWidth = typeof gridZoom === "number" ? Math.max(160, Math.min(360, gridZoom)) : defaultCardWidth;
   const columns = viewMode === "list" ? 1 : Math.max(1, Math.floor(width / cardWidth));
   const customRatio = preferences?.coverAspectRatio === "square" ? 1 : preferences?.coverAspectRatio === "wide" ? 16 / 9 : null;
-  const coverHeight = customRatio ? Math.max(100, Math.round((width / columns - 20) / customRatio)) : null;
+  const coverHeight = customRatio ? Math.max(100, Math.round((width / columns - 20) / customRatio)) : typeof gridZoom === "number" ? Math.round(cardWidth * 0.62) : null;
   const rowHeight = coverHeight ? coverHeight + 109 : preferences?.cardSize === "small" ? 225 : preferences?.cardSize === "large" ? 326 : 267;
   const rows = Math.ceil(items.length / columns);
   const observerRef = useRef<ResizeObserver | null>(null);
@@ -76,7 +79,38 @@ export function AssetGrid({ items, total, loading, blocked=false, selectedId, on
         if (event.shiftKey && lastSelected.current !== null) { const [start, end] = [lastSelected.current, itemIndex].sort((a, b) => a - b); rangeIds = items.slice(start, end + 1).map(value => value.id); }
         lastSelected.current = itemIndex; onToggleSelect?.(item.id, rangeIds);
       }};
-      if (viewMode === "list") return <article key={item.id} tabIndex={0} role="button" data-asset-id={item.id} className={`asset-list-item ${selectedId === item.id ? "selected" : ""} ${checked ? "multi-selected" : ""}`} onKeyDown={event => { if (!selectionMode && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect(item.id, event.currentTarget); } }} {...interaction}>
+      const handleCardKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+        if (event.key === "ArrowRight" || event.key === "ArrowLeft" || event.key === "ArrowDown" || event.key === "ArrowUp") {
+          const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : event.key === "ArrowDown" ? columns : -columns;
+          const nextIndex = itemIndex + delta;
+          if (nextIndex >= 0 && nextIndex < items.length) {
+            event.preventDefault();
+            const targetRow = Math.floor(nextIndex / columns);
+            virtualizer.scrollToIndex(targetRow, { align: "auto" });
+            const nextId = items[nextIndex].id;
+            window.requestAnimationFrame(() => {
+              scrollRef.current?.querySelector<HTMLElement>(`[data-asset-id="${nextId}"]`)?.focus();
+            });
+          }
+          return;
+        }
+        if ((event.key === "f" || event.key === "F") && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          onFavorite(item);
+          return;
+        }
+        if (!selectionMode && event.key === " ") {
+          event.preventDefault();
+          if (onQuickLook) onQuickLook(itemIndex);
+          else onSelect(item.id, event.currentTarget);
+          return;
+        }
+        if (!selectionMode && event.key === "Enter") {
+          event.preventDefault();
+          onSelect(item.id, event.currentTarget);
+        }
+      };
+      if (viewMode === "list") return <article key={item.id} tabIndex={0} role="button" data-asset-id={item.id} className={`asset-list-item ${selectedId === item.id ? "selected" : ""} ${checked ? "multi-selected" : ""}`} onKeyDown={handleCardKeyDown} {...interaction}>
         {selectionMode && <button className={`list-select ${checked ? "active" : ""}`} onClick={event => { event.stopPropagation(); onToggleSelect?.(item.id); }}><span>{checked && <Check size={12} />}</span></button>}
         {item.coverImageId ? <ImagePreview imageId={item.coverImageId} alt={item.name} className="asset-list-thumb" /> : item.coverMediaId && item.coverMediaKind ? <MediaCover mediaId={item.coverMediaId} kind={item.coverMediaKind} className="asset-list-thumb" /> : <ImagePreview imageId={null} alt={item.name} className="asset-list-thumb" />}
         <div className="asset-list-name"><strong><HighlightedText text={item.name} matcher={matcher} /></strong>{preferences?.cardFields.category !== false && <span>{item.categoryName || "未分类"}</span>}</div>
@@ -88,7 +122,7 @@ export function AssetGrid({ items, total, loading, blocked=false, selectedId, on
         <button className={`list-favorite ${item.favorite ? "active" : ""}`} onClick={event => { event.stopPropagation(); onFavorite(item); }}><Heart size={15} fill={item.favorite ? "currentColor" : "none"} /></button>
         <time>{new Date(item.updatedAt).toLocaleDateString("zh-CN")}</time>
       </article>;
-      return <article key={item.id} tabIndex={0} role="button" data-asset-id={item.id} className={`asset-card card-${preferences?.cardSize || "medium"} ${selectedId === item.id ? "selected" : ""} ${checked ? "multi-selected" : ""}`} style={coverHeight ? { height: coverHeight + 95 } : undefined} onKeyDown={event => { if (!selectionMode && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect(item.id, event.currentTarget); } }} {...interaction}>
+      return <article key={item.id} tabIndex={0} role="button" data-asset-id={item.id} className={`asset-card card-${preferences?.cardSize || "medium"} ${selectedId === item.id ? "selected" : ""} ${checked ? "multi-selected" : ""}`} style={coverHeight ? { height: coverHeight + 95 } : undefined} onKeyDown={handleCardKeyDown} {...interaction}>
         <div className="card-image" style={coverHeight ? { height: coverHeight } : undefined}>
           {item.coverImageId ? <ImagePreview imageId={item.coverImageId} alt={item.name} className="card-image-content" style={{ objectFit: preferences?.coverFit || "cover" }} /> : item.coverMediaId && item.coverMediaKind ? <MediaCover mediaId={item.coverMediaId} kind={item.coverMediaKind} className="card-image-content" hoverPlay /> : <ImagePreview imageId={null} alt={item.name} className="card-image-content" />}
           {preferences?.cardFields.linkStatus !== false && item.linkCheckStatus === "invalid" && <span className="link-invalid-badge">网盘失效</span>}
@@ -106,7 +140,7 @@ export function AssetGrid({ items, total, loading, blocked=false, selectedId, on
         </div>
       </article>; })}
     </div>;
-  }), [virtualRows, items, columns, onSelect, onFavorite, onContextMenu, selectedId, selectionMode, selectedIds, onToggleSelect, onPointerDragStart, preferences, viewMode, matcher, coverHeight]);
+  }), [virtualRows, items, columns, onSelect, onFavorite, onContextMenu, selectedId, selectionMode, selectedIds, onToggleSelect, onPointerDragStart, preferences, viewMode, matcher, coverHeight, onQuickLook, scrollRef, virtualizer]);
 
   if (blocked && items.length === 0) return null;
   if (loading && items.length === 0) return <LoadFeedback label="正在读取素材…" skeleton/>;

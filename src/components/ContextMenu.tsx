@@ -6,6 +6,8 @@ export interface ContextMenuItem {
   run: () => void;
   disabled?: boolean;
   danger?: boolean;
+  shortcut?: string;
+  dividerBefore?: boolean;
 }
 
 interface Props {
@@ -46,6 +48,12 @@ export function ContextMenu({ x, y, title, items, onClose }: Props) {
 
   return createPortal(<div ref={ref} className="app-context-menu" role="menu" style={position} onContextMenu={event => event.preventDefault()}>
     {title && <div className="app-context-menu-title">{title}</div>}
-    {items.map((item, index) => <button key={`${item.label}-${index}`} type="button" role="menuitem" disabled={item.disabled} className={item.danger ? "danger" : ""} onClick={() => { onClose(); item.run(); }}>{item.label}</button>)}
+    {items.map((item, index) => <div key={`${item.label}-${index}`}>
+      {item.dividerBefore && index > 0 && <div className="app-context-menu-divider" role="separator" />}
+      <button type="button" role="menuitem" disabled={item.disabled} className={item.danger ? "danger" : ""} onClick={() => { onClose(); item.run(); }}>
+        <span>{item.label}</span>
+        {item.shortcut && <kbd className="app-context-menu-shortcut">{item.shortcut}</kbd>}
+      </button>
+    </div>)}
   </div>, document.body);
 }

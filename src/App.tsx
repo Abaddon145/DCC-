@@ -5,7 +5,7 @@ import { recordDiagnostic } from "./lib/diagnostics";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import { Inbox, ArchiveRestore, AudioLines, BriefcaseBusiness, Box, ChevronDown, ChevronRight, Clock3, DatabaseBackup, Download, Film, FolderTree, Grid3X3, Heart, Image, Library, ListChecks, PanelLeftOpen, Plus, Search, Settings, ShieldCheck, Sparkles, Tags, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Inbox, ArchiveRestore, AudioLines, BriefcaseBusiness, Box, ChevronDown, ChevronRight, Clock3, DatabaseBackup, Download, Film, FolderTree, Grid3X3, Heart, Image, Library, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, ShieldCheck, Sparkles, Tags, Trash2, Upload, X, ZoomIn } from "lucide-react";
 import { api } from "./lib/api";
 import { GlobalNoteSearch } from "./components/GlobalNoteSearch";
 import { flushWorkspaceEdits } from "./lib/noteSaveGuard";
@@ -38,6 +38,8 @@ import { isAssetWorkspace, readContextPage, useRequestGate, useWorkspaceState } 
 import { SelectionSummary } from "./components/SelectionSummary";
 import { ImageCompareProvider } from "./components/ImageCompare";
 import "./components/Experience.css";
+import "./styles/studio-ui.css";
+import { QuickLookModal } from "./components/QuickLookModal";
 import type { AiLaunch } from "./lib/ai";
 import { TaskCenter } from "./components/TaskCenter";
 import { applyGlobalPreferences, defaultGlobalPreferences, defaultLibraryPreferences, enabledModules, moduleRegistry, shortcutMatches } from "./lib/personalization";
@@ -72,6 +74,23 @@ interface Toast { id: number; message: string; error: boolean; kind?: "move" | "
 export default function App() {
   const [aiLaunch, setAiLaunch] = useState<AiLaunch | undefined>();
   const [dccEcosystemTab, setDccEcosystemTab] = useState<"watch" | "bridge" | null>(null);
+  const [sidebarRail, setSidebarRail] = useState<boolean>(() => {
+    try { return window.localStorage.getItem("stack_sidebar_rail_v1") === "1"; } catch { return false; }
+  });
+  const toggleSidebarRail = useCallback(() => {
+    setSidebarRail(prev => {
+      const next = !prev;
+      try { window.localStorage.setItem("stack_sidebar_rail_v1", next ? "1" : "0"); } catch {}
+      return next;
+    });
+  }, []);
+  const [gridZoom, setGridZoom] = useState<number | undefined>(() => {
+    try {
+      const v = Number(window.localStorage.getItem("stack_grid_zoom_v1"));
+      return Number.isFinite(v) && v >= 160 && v <= 340 ? v : undefined;
+    } catch { return undefined; }
+  });
+  const [quickLookIndex, setQuickLookIndex] = useState<number | null>(null);
   const [meta, setMeta] = useState<LibraryMeta>(emptyMeta);
   const [request, setRequest] = useState<SearchRequest>(initialRequest);
   const [queryInput, setQueryInput] = useState("");
@@ -288,6 +307,7 @@ export default function App() {
     if (document.querySelector(".modal-backdrop,.lightbox,.command-backdrop,.core-detail")) return;
     if (shortcutMatches(event, personalization.global.shortcuts.commandPalette || "Ctrl+P")) { event.preventDefault(); setShowCommandPalette(true); return; }
     if (typing || document.querySelector(".modal-backdrop,.lightbox,.command-backdrop")) return;
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") { event.preventDefault(); toggleSidebarRail(); return; }
     if (shortcutMatches(event, personalization.global.shortcuts.focusSearch || "Ctrl+K")) { event.preventDefault(); document.querySelector<HTMLInputElement>("[data-workspace-search]")?.focus(); }
     else if (shortcutMatches(event, personalization.global.shortcuts.settings || "Ctrl+,")) { event.preventDefault(); setShowSettings(true); }
     else if (!isAssetWorkspace(view) || coreScope !== "normal") return;
@@ -630,14 +650,15 @@ export default function App() {
     const single = ids.length === 1;
     const title = single ? item.name : `${ids.length} 项已选素材`;
     const menuItems: ContextMenuItem[] = [
-      { label: "打开详情", disabled: !single, run: () => void selectAsset(item.id) },
+      { label: "快速预览", disabled: !single, shortcut: "Space", run: () => { const idx = items.findIndex(v => v.id === item.id); if (idx >= 0) setQuickLookIndex(idx); } },
+      { label: "打开详情", disabled: !single, shortcut: "Enter", run: () => void selectAsset(item.id) },
       { label: "编辑基本信息", disabled: !single, run: () => { void api.getAsset(item.id, contentLanguage).then(value => { setSelectedId(item.id); setDetail(value); setEditor("edit"); }).catch(error => notify(String(error), true)); } },
-      { label: single && item.favorite ? "取消收藏" : `收藏${single ? "" : ` ${ids.length} 项`}`, run: () => { void (async () => { try { for (let start = 0; start < ids.length; start += 5000) await api.batchUpdate({ ids: ids.slice(start, start + 5000), categoryId: null, clearCategory: false, addTags: [], removeTags: [], favorite: single ? !item.favorite : true, contentLanguage }); await refreshAll(); } catch (error) { notify(String(error), true); } })(); } },
+      { label: single && item.favorite ? "取消收藏" : `收藏${single ? "" : ` ${ids.length} 项`}`, shortcut: "F", dividerBefore: true, run: () => { void (async () => { try { for (let start = 0; start < ids.length; start += 5000) await api.batchUpdate({ ids: ids.slice(start, start + 5000), categoryId: null, clearCategory: false, addTags: [], removeTags: [], favorite: single ? !item.favorite : true, contentLanguage }); await refreshAll(); } catch (error) { notify(String(error), true); } })(); } },
       { label: `加入项目${single ? "" : `（${ids.length} 项）`}`, run: () => setProjectPicker(ids) },
       { label: "加入参考板", run: () => { void api.prepareReferenceCoverIds(ids).then(imageIds => imageIds.length ? setReferencePicker({ imageIds, title }) : notify("所选素材没有可用预览图", true)).catch(error => notify(String(error), true)); } },
       { label: "在批量栏中移动分类…", run: () => { setSelectionMode(true); setSelectedIds(new Set(ids)); } },
-      { label: "打开百度网盘", disabled: !single || !item.hasShareLink, run: () => { void api.openShare(item.id).catch(error => notify(String(error), true)); } },
-      { label: `移入回收站${single ? "" : `（${ids.length} 项）`}`, danger: true, run: () => { void deleteLibraryItems({ assetIds: ids, categoryId: null }); } },
+      { label: "打开百度网盘", disabled: !single || !item.hasShareLink, dividerBefore: true, run: () => { void api.openShare(item.id).catch(error => notify(String(error), true)); } },
+      { label: `移入回收站${single ? "" : `（${ids.length} 项）`}`, shortcut: "Del", danger: true, dividerBefore: true, run: () => { void deleteLibraryItems({ assetIds: ids, categoryId: null }); } },
     ];
     setAssetContextMenu({ x, y, title, items: menuItems });
   };
@@ -782,36 +803,37 @@ export default function App() {
   const paletteCommands = useMemo<PaletteCommand[]>(() => {
     const enabled = new Set(enabledModules(personalization.library));
     const commands: PaletteCommand[] = [
-      { id: "search", label: "聚焦全局搜索", detail: "素材库", shortcut: personalization.global.shortcuts.focusSearch, run: () => { changeView("library"); window.setTimeout(() => searchRef.current?.focus(), 0); } },
-      { id: "add", label: "添加素材", detail: "新建一条素材记录", shortcut: personalization.global.shortcuts.addAsset, run: () => { setInitialShare(null); setEditor("new"); } },
-      { id: "quick", label: "快速录入", detail: importTask("quick").summary, shortcut: personalization.global.shortcuts.quickAdd, run: () => setShowQuickAdd(true) },
-      { id: "import", label: "批量导入", detail: importTask("table").summary, run: () => setShowImport(true) },
-      { id: "fabLibrary", label: "同步已购 Fab", detail: importTask("fabLibrary").summary, run: () => setShowFabLibrary(true) },
-      { id: "watchFolders", label: "零拷贝外部监控目录", detail: "索引本地/NAS CG 贴图与模型目录，不复制原文件", run: () => setDccEcosystemTab("watch") },
-      { id: "dccBridge", label: "UE / Blender 联动桥接", detail: "检测本机 UE 与 Blender 并生成导入脚本", run: () => setDccEcosystemTab("bridge") },
-      { id: "settings", label: "打开设置中心", shortcut: personalization.global.shortcuts.settings, run: () => setShowSettings(true) },
-      { id: "backup", label: "导出素材库备份", run: () => void exportBackup() },
+      { id: "search", group: "高频操作", label: "聚焦全局搜索", detail: "素材库", shortcut: personalization.global.shortcuts.focusSearch, run: () => { changeView("library"); window.setTimeout(() => searchRef.current?.focus(), 0); } },
+      { id: "add", group: "高频操作", label: "添加素材", detail: "新建一条素材记录", shortcut: personalization.global.shortcuts.addAsset, run: () => { setInitialShare(null); setEditor("new"); } },
+      { id: "quick", group: "高频操作", label: "快速录入", detail: importTask("quick").summary, shortcut: personalization.global.shortcuts.quickAdd, run: () => setShowQuickAdd(true) },
+      { id: "import", group: "高频操作", label: "批量导入", detail: importTask("table").summary, run: () => setShowImport(true) },
+      { id: "toggleSidebar", group: "界面布局", label: sidebarRail ? "展开侧边栏" : "收起侧边栏为图标轨", detail: "增大素材与 3D 视口预览画布", shortcut: "Ctrl+B", run: () => toggleSidebarRail() },
+      { id: "fabLibrary", group: "DCC 生态", label: "同步已购 Fab", detail: importTask("fabLibrary").summary, run: () => setShowFabLibrary(true) },
+      { id: "watchFolders", group: "DCC 生态", label: "零拷贝外部监控目录", detail: "索引本地/NAS CG 贴图与模型目录，不复制原文件", run: () => setDccEcosystemTab("watch") },
+      { id: "dccBridge", group: "DCC 生态", label: "UE / Blender 联动桥接", detail: "检测本机 UE 与 Blender 并生成导入脚本", run: () => setDccEcosystemTab("bridge") },
+      { id: "settings", group: "系统管理", label: "打开设置中心", shortcut: personalization.global.shortcuts.settings, run: () => setShowSettings(true) },
+      { id: "backup", group: "系统管理", label: "导出素材库备份", run: () => void exportBackup() },
     ];
-    if (enabled.has("favorites")) commands.push({ id: "favorites", label: "前往我的收藏", run: () => changeView("favorites") });
-    if (enabled.has("recent")) commands.push({ id: "recent", label: "前往最近查看", run: () => changeView("recent") });
-    commands.push({ id: "all-assets", label: "切换至全部资产视图", detail: "统一浏览普通素材、媒体、Prompt 与镜头", run: () => { void changeView("library").then(ok => { if (ok) setCoreScope("all"); }); } });
-    if (enabled.has("downloader")) commands.push({ id: "downloader", label: "打开下载中心", detail: "链接解析与后台下载", run: () => changeView("downloader") });
-    if (enabled.has("browserCapture")) commands.push({ id: "browserCapture", label: "打开采集收件箱", detail: "浏览器采集图片与视频", run: () => changeView("browserCapture") });
-    if (enabled.has("imageLibrary")) commands.push({ id: "imageLibrary", label: "打开图片库", run: () => changeView("imageLibrary") });
-    if (enabled.has("modelLibrary")) commands.push({ id: "modelLibrary", label: "打开三维模型库", run: () => changeView("modelLibrary") });
-    if (enabled.has("audioLibrary")) commands.push({ id: "audioLibrary", label: "打开音频库", run: () => changeView("audioLibrary") });
-    if (enabled.has("videoLibrary")) commands.push({ id: "videoLibrary", label: "打开视频库", run: () => changeView("videoLibrary") });
-    if (enabled.has("learningLibrary")) commands.push({ id: "learningLibrary", label: "打开学习库", detail: "管理教程与学习进度", run: () => changeView("learningLibrary") });
-    if (enabled.has("knowledge")) commands.push({ id: "knowledge", label: "打开知识库", detail: "笔记、大纲与导图", run: () => changeView("knowledge") });
-    if (enabled.has("projects")) commands.push({ id: "projects", label: "打开创作项目", detail: "项目素材、镜头任务与工程入口", run: () => changeView("projects") });
-    if (enabled.has("health")) commands.push({ id: "health", label: "素材库检查", detail: "缺失信息与链接检查", run: () => changeView("health") });
-    if (enabled.has("tagManager")) commands.push({ id: "tags", label: "标签管理", run: () => changeView("tagManager") });
-    if (enabled.has("aiAssistant")) commands.push({ id: "aiAssistant", label: "打开 AI 创作助手", run: () => openAi({ kind: "plan" }) });
-    if (enabled.has("reference")) commands.push({ id: "reference", label: "打开参考板", run: () => changeView("reference") });
-    if (enabled.has("trash")) commands.push({ id: "trash", label: "打开回收站", run: () => changeView("trash") });
-    smartCollections.forEach(collection => commands.push({ id: `smart-${collection.id}`, label: `智能集合：${collection.name}`, detail: collection.invalidConditions.length ? "条件已失效" : "动态搜索", run: () => void openSmartCollection(collection) }));
+    if (enabled.has("favorites")) commands.push({ id: "favorites", group: "工作区导航", label: "前往我的收藏", run: () => changeView("favorites") });
+    if (enabled.has("recent")) commands.push({ id: "recent", group: "工作区导航", label: "前往最近查看", run: () => changeView("recent") });
+    commands.push({ id: "all-assets", group: "工作区导航", label: "切换至全部资产视图", detail: "统一浏览普通素材、媒体、Prompt 与镜头", run: () => { void changeView("library").then(ok => { if (ok) setCoreScope("all"); }); } });
+    if (enabled.has("downloader")) commands.push({ id: "downloader", group: "工作区导航", label: "打开下载中心", detail: "链接解析与后台下载", run: () => changeView("downloader") });
+    if (enabled.has("browserCapture")) commands.push({ id: "browserCapture", group: "工作区导航", label: "打开采集收件箱", detail: "浏览器采集图片与视频", run: () => changeView("browserCapture") });
+    if (enabled.has("imageLibrary")) commands.push({ id: "imageLibrary", group: "媒体库", label: "打开图片库", run: () => changeView("imageLibrary") });
+    if (enabled.has("modelLibrary")) commands.push({ id: "modelLibrary", group: "媒体库", label: "打开三维模型库", run: () => changeView("modelLibrary") });
+    if (enabled.has("audioLibrary")) commands.push({ id: "audioLibrary", group: "媒体库", label: "打开音频库", run: () => changeView("audioLibrary") });
+    if (enabled.has("videoLibrary")) commands.push({ id: "videoLibrary", group: "媒体库", label: "打开视频库", run: () => changeView("videoLibrary") });
+    if (enabled.has("learningLibrary")) commands.push({ id: "learningLibrary", group: "创作工作区", label: "打开学习库", detail: "管理教程与学习进度", run: () => changeView("learningLibrary") });
+    if (enabled.has("knowledge")) commands.push({ id: "knowledge", group: "创作工作区", label: "打开知识库", detail: "笔记、大纲与导图", run: () => changeView("knowledge") });
+    if (enabled.has("projects")) commands.push({ id: "projects", group: "创作工作区", label: "打开创作项目", detail: "项目素材、镜头任务与工程入口", run: () => changeView("projects") });
+    if (enabled.has("health")) commands.push({ id: "health", group: "系统管理", label: "素材库检查", detail: "缺失信息与链接检查", run: () => changeView("health") });
+    if (enabled.has("tagManager")) commands.push({ id: "tags", group: "系统管理", label: "标签管理", run: () => changeView("tagManager") });
+    if (enabled.has("aiAssistant")) commands.push({ id: "aiAssistant", group: "创作工作区", label: "打开 AI 创作助手", run: () => openAi({ kind: "plan" }) });
+    if (enabled.has("reference")) commands.push({ id: "reference", group: "创作工作区", label: "打开参考板", run: () => changeView("reference") });
+    if (enabled.has("trash")) commands.push({ id: "trash", group: "系统管理", label: "打开回收站", run: () => changeView("trash") });
+    smartCollections.forEach(collection => commands.push({ id: `smart-${collection.id}`, group: "智能集合", label: `智能集合：${collection.name}`, detail: collection.invalidConditions.length ? "条件已失效" : "动态搜索", run: () => void openSmartCollection(collection) }));
     return commands;
-  }, [personalization, smartCollections, request, view, activeSmartId]);
+  }, [personalization, smartCollections, request, view, activeSmartId, sidebarRail, toggleSidebarRail]);
   refreshAllRef.current = refreshAll;
   libraryChangedRef.current = libraryChanged;
 
@@ -847,13 +869,13 @@ export default function App() {
     return <button key={id} className={`${view === item.target && !(id === "library" && activeSmartId) ? "active" : ""} ${nested ? "nested" : ""}`} onClick={() => {
       if (hasContextPane && view === item.target && !activeSmartId && !learningTarget) setContextPaneCollapsed(id, !personalization.library.collapsedContextPanes.includes(id));
       else changeView(item.target);
-    }} title={hasContextPane && view === item.target ? "再次点击可展开或收起导航" : undefined}><Icon size={17} />{item.label}</button>;
+    }} title={sidebarRail ? item.label : (hasContextPane && view === item.target ? "再次点击可展开或收起导航" : undefined)}><Icon size={17} />{item.label}</button>;
   };
 
   return <ImageCompareProvider key={libraryEpoch}><div className="app-shell">
-    <aside className="sidebar">
+    <aside className={`sidebar ${sidebarRail ? "rail-collapsed" : ""}`}>
       <nav className="workspace-history" aria-label="浏览历史"><button aria-label="后退" disabled={historyIndex===0} onClick={()=>traverseHistory(-1)}>← 后退</button><button aria-label="前进" disabled={historyIndex>=history.length-1} onClick={()=>traverseHistory(1)}>前进 →</button></nav>
-      <div className="brand"><div className="brand-mark"><ArchiveRestore size={21} /></div><div><strong>栈藏</strong><span>DCC ASSET LIBRARY</span></div></div>
+      <div className="brand"><div className="brand-mark"><ArchiveRestore size={19} /></div><div><strong>栈藏</strong><span>DCC ASSET LIBRARY</span></div><button type="button" className="sidebar-rail-toggle" aria-label={sidebarRail ? "展开侧边栏" : "收起侧边栏"} title={sidebarRail ? "展开侧边栏 (Ctrl+B)" : "收起为图标轨 (Ctrl+B)"} onClick={toggleSidebarRail}>{sidebarRail ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}</button></div>
       <div className="nav-section">
         <section className="nav-group"><button className="nav-group-header" onClick={() => toggleModuleGroup("content")}>{groupCollapsed("content") ? <ChevronRight size={14} /> : <ChevronDown size={14} />}<span>内容</span></button>{!groupCollapsed("content") && <div className="nav-group-items">{contentNav.map(id=>id===mediaModules[0]?<div key="mediaLibraries"><button className={`nav-parent ${mediaKind ? "active-parent" : ""}`} onClick={() => toggleModuleGroup("mediaLibraries")}><FolderTree size={17} />媒体库<span className="nav-expander">{groupCollapsed("mediaLibraries") ? <ChevronRight size={13} /> : <ChevronDown size={13} />}</span></button>{!groupCollapsed("mediaLibraries") && mediaModules.map(id => renderNavItem(id, true))}</div>:renderNavItem(id))}</div>}</section>
         <section className="nav-group"><button className="nav-group-header" onClick={() => toggleModuleGroup("creation")}>{groupCollapsed("creation") ? <ChevronRight size={14} /> : <ChevronDown size={14} />}<span>创作</span></button>{!groupCollapsed("creation") && <div className="nav-group-items">{orderedModules("creation").map(id => renderNavItem(id))}</div>}</section>
@@ -877,13 +899,44 @@ export default function App() {
       <header className="topbar">{personalization.library.collapsedContextPanes.includes("library") && <button className="context-pane-open" onClick={() => setContextPaneCollapsed("library", false)} title="展开素材导航"><PanelLeftOpen size={17} /></button>}<div className="search-box"><Search size={18} /><input data-workspace-search ref={searchRef} value={queryInput} onChange={e => setQueryInput(e.target.value)} placeholder='高级搜索：tag:Nanite -format:FBX' />{queryInput && <button onClick={() => setQueryInput("")}><X size={15} /></button>}<SearchHelpPopover />{enabledIds.has("knowledge")&&<GlobalNoteSearch key={libraryEpoch} query={queryInput} onOpen={id=>{setKnowledgeInitialId(id);changeView("knowledge");}}/>}{enabledIds.has("aiAssistant")&&<button title="使用自然语言检索" onClick={()=>openAi({kind:"search",prompt:queryInput})}><Sparkles size={16}/></button>}<kbd>Ctrl K</kbd></div><div className="topbar-actions"><div className="content-language-toggle" aria-label="素材内容语言"><button className={contentLanguage === "zh-CN" ? "active" : ""} aria-pressed={contentLanguage === "zh-CN"} onClick={() => void changeContentLanguage("zh-CN")}>中文</button><button className={contentLanguage === "en" ? "active" : ""} aria-pressed={contentLanguage === "en"} onClick={() => void changeContentLanguage("en")}>English</button></div><button className={`secondary-button ${selectionMode ? "active" : ""}`} aria-pressed={selectionMode} onClick={() => { setSelectionMode(value => !value); setSelectedIds(new Set()); }}><ListChecks size={16} />多选</button><button className="secondary-button" title={importTask("fabLibrary").summary} onClick={() => setShowFabLibrary(true)}><Library size={16} />同步已购 Fab</button><button className="secondary-button" title={importTask("table").summary} onClick={() => setShowImport(true)}><Upload size={16} />批量导入</button><button className="primary-button" onClick={() => { setInitialShare(null); setEditor("new"); }}><Plus size={17} />添加素材</button></div></header>
       {view === "health" && <HealthPanel summary={health} activeIssue={request.healthIssue || null} loading={healthLoading} linkCheckRunning={linkCheckRunning} linkProgress={linkProgress} onSelect={issue => patchRequest({ healthIssue: issue })} onRefresh={refreshHealth} onCheckLinks={() => void checkAllLinks()} onCancelLinkCheck={() => void cancelLinkCheck()} />}
       <FilterBar request={request} options={meta.filters} onChange={patchRequest} />
-      {selectionMode && <><SelectionSummary ids={selectedIds} filterKey={JSON.stringify(request)} getMatchingIds={async()=> (await api.selectAssetIds({...request,offset:0,limit:1})).ids}/><BatchToolbar onAi={enabledIds.has("aiAssistant") ? () => openAi({ kind: "organize", assetIds: [...selectedIds] }) : undefined} count={selectedIds.size} totalCount={total} selectingAll={selectingAll} selectionKey={[...selectedIds].sort().join("\n")} categories={meta.categories} onSelectAll={() => void selectAllResults()} onClear={() => setSelectedIds(new Set())} onExit={() => { setSelectionMode(false); setSelectedIds(new Set()); }} onAddToReference={() => void addSelectionToReference()} onAddToProject={() => selectedIds.size && setProjectPicker([...selectedIds])} onTranslate={() => void translateSelected([...selectedIds])} translating={translatingBatch} onApply={applyBatch} /></>}
+      {selectionMode && <div className="studio-floating-batch"><SelectionSummary ids={selectedIds} filterKey={JSON.stringify(request)} getMatchingIds={async()=> (await api.selectAssetIds({...request,offset:0,limit:1})).ids}/><BatchToolbar onAi={enabledIds.has("aiAssistant") ? () => openAi({ kind: "organize", assetIds: [...selectedIds] }) : undefined} count={selectedIds.size} totalCount={total} selectingAll={selectingAll} selectionKey={[...selectedIds].sort().join("\n")} categories={meta.categories} onSelectAll={() => void selectAllResults()} onClear={() => setSelectedIds(new Set())} onExit={() => { setSelectionMode(false); setSelectedIds(new Set()); }} onAddToReference={() => void addSelectionToReference()} onAddToProject={() => selectedIds.size && setProjectPicker([...selectedIds])} onTranslate={() => void translateSelected([...selectedIds])} translating={translatingBatch} onApply={applyBatch} /></div>}
       {searchFailed&&<ReadFailure onRetry={()=>void runSearch({...request,offset:0})}/>}
-      <div className="grid-scroll" ref={scrollRef}><AssetGrid blocked={searchFailed} items={items} total={total} loading={loading} selectedId={selectedId} onSelect={selectAsset} onFavorite={toggleFavorite} onContextMenu={openAssetContextMenu} onLoadMore={loadMore} scrollRef={scrollRef} selectionMode={selectionMode} selectedIds={selectedIds} onToggleSelect={toggleSelection} onPointerDragStart={beginLibraryPointerDrag} preferences={personalization.library} query={request.query} /></div>
+      <div className="grid-scroll" ref={scrollRef}><AssetGrid blocked={searchFailed} items={items} total={total} loading={loading} selectedId={selectedId} onSelect={selectAsset} onFavorite={toggleFavorite} onContextMenu={openAssetContextMenu} onLoadMore={loadMore} scrollRef={scrollRef} selectionMode={selectionMode} selectedIds={selectedIds} onToggleSelect={toggleSelection} onPointerDragStart={beginLibraryPointerDrag} preferences={personalization.library} query={request.query} gridZoom={gridZoom} onQuickLook={idx => setQuickLookIndex(idx)} /></div>
       </section></div>}
       </AssetScope>
       </>}
-    </Suspense></WorkspaceBoundary></main>
+    </Suspense></WorkspaceBoundary>
+    <footer className="studio-statusbar" aria-label="工作台状态栏">
+      <div className="studio-statusbar-group">
+        <span className="studio-status-pill"><span className="studio-status-dot" />本地离线库</span>
+        {isAssetWorkspace(view) && coreScope === "normal" && <span>{total.toLocaleString("zh-CN")} 项素材{selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 项` : ""}</span>}
+      </div>
+      <div className="studio-statusbar-group">
+        {isAssetWorkspace(view) && coreScope === "normal" && personalization.library.assetView !== "list" && (
+          <label className="studio-zoom-control" title="无级调节素材卡片尺寸">
+            <ZoomIn size={13} />
+            <input
+              type="range"
+              className="studio-zoom-slider"
+              aria-label="网格卡片缩放"
+              min={168}
+              max={340}
+              step={8}
+              value={gridZoom ?? (personalization.library.cardSize === "small" ? 190 : personalization.library.cardSize === "large" ? 330 : 252)}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setGridZoom(next);
+                try { window.localStorage.setItem("stack_grid_zoom_v1", String(next)); } catch {}
+              }}
+            />
+          </label>
+        )}
+        <button type="button" className="studio-kbd-hint" onClick={() => setShowCommandPalette(true)} title="打开命令面板">
+          Ctrl+P 命令 · Space 速览 · Ctrl+B 侧栏
+        </button>
+      </div>
+    </footer>
+    </main>
 
     {coreScope === "normal" && !mediaKind && view !== "learningLibrary" && view !== "downloader" && view !== "browserCapture" && view !== "knowledge" && view !== "aiAssistant" && view !== "projects" && view !== "reference" && view !== "tagManager" && view !== "trash" && <>{selectedId && <button className="inspector-backdrop" aria-label="关闭素材详情" onClick={closeAssetDetail} />}<DetailPanel onTranslate={id => void translateSelected([id])} translating={translatingBatch} onAi={enabledIds.has("aiAssistant") ? id => openAi({ kind: "organize", assetIds: [id] }) : undefined} asset={detail} contentLanguage={contentLanguage} loading={detailLoading} onClose={closeAssetDetail} onEdit={() => setEditor("edit")} onDelete={deleteAsset} onFavorite={() => detail && toggleFavorite(detail)} onOpen={async () => { if (!detail) return; try { await api.openShare(detail.id); setDetail(await api.getAsset(detail.id, contentLanguage)); } catch (error) { notify(String(error), true); } }} onSourceOpen={async () => { if (!detail?.sourceUrl) return; try { await api.openExternal(detail.sourceUrl); } catch (error) { notify(String(error), true); } }} onOpenExternal={async url => { try { await api.openExternal(url); } catch (error) { notify(String(error), true); } }} onCopy={async () => { if (!detail) return; try { await api.copyCode(detail.id); notify("提取码已复制"); } catch (error) { notify(String(error), true); } }} onCheckLink={() => void checkDetailLink()} checkingLink={checkingDetailLink} onAddReference={imageIds => setReferencePicker({ imageIds, title: detail?.name || "素材预览图" })} onAddProject={id => setProjectPicker([id])} onCollectMedia={collectAssetMedia} /></>}
     <Suspense fallback={null}>
@@ -904,9 +957,24 @@ export default function App() {
     {referencePicker && <ReferenceBoardPicker imageIds={referencePicker.imageIds} title={referencePicker.title} lockedBoardId={detachedBoardId} onClose={() => setReferencePicker(null)} notify={notify} />}
     {projectPicker && <ProjectPicker assetIds={projectPicker} onClose={() => setProjectPicker(null)} onAdded={() => setProjectRefreshKey(value => value + 1)} notify={notify} />}
     {activeDrag && activeDrag.x != null && activeDrag.y != null && <div ref={dragPreviewRef} className="library-drag-preview active" style={{ left: activeDrag.x + 14, top: activeDrag.y + 14 }}>{dragPreviewText(activeDrag)}</div>}
+    {quickLookIndex !== null && items[quickLookIndex] && <QuickLookModal
+      items={items.map(item => ({
+        id: item.id,
+        name: item.name,
+        subtitle: [item.categoryName, item.dccTools[0], item.versions[0], item.formats[0]].filter(Boolean).join(" · "),
+        favorite: item.favorite,
+        assetImageId: item.coverImageId,
+        tags: item.tags,
+      }))}
+      index={quickLookIndex}
+      onIndexChange={setQuickLookIndex}
+      onClose={() => setQuickLookIndex(null)}
+      onOpenDetail={id => void selectAsset(id)}
+      onToggleFavorite={id => { const target = items.find(v => v.id === id); if (target) void toggleFavorite(target); }}
+    />}
     {showCommandPalette && <CommandPalette commands={paletteCommands} onClose={() => setShowCommandPalette(false)} />}
     {assetContextMenu && <ContextMenu {...assetContextMenu} onClose={() => setAssetContextMenu(null)} />}
     <AutomaticBackupService notify={notify}/>
-    <div className="toast-stack">{toasts.map(toast => <div key={toast.id} className={`toast ${toast.error ? "error" : ""}`}><span>{toast.message}</span>{toast.action && <button onClick={() => { setToasts(previous => previous.filter(item => item.id !== toast.id)); void toast.action?.(); }}>{toast.actionLabel}</button>}</div>)}</div>
+    <div className="toast-stack">{toasts.map(toast => <div key={toast.id} className={`toast ${toast.error ? "error" : ""}`}>{toast.error ? <AlertCircle size={15} className="toast-icon" /> : <CheckCircle2 size={15} className="toast-icon" />}<span>{toast.message}</span>{toast.action && <button onClick={() => { setToasts(previous => previous.filter(item => item.id !== toast.id)); void toast.action?.(); }}>{toast.actionLabel}</button>}</div>)}</div>
   </div></ImageCompareProvider>;
 }
