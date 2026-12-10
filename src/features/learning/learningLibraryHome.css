@@ -62,3 +62,14 @@
 .learning-home-card>label select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .learning-import-menu section label{display:grid;gap:6px;color:var(--text-secondary)}
 .learning-import-menu section select{width:100%;min-height:38px;padding:7px 10px;color:var(--text-primary);background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);font:inherit}
+
+/* v0.28.0 Learning Library Home Enhancements */
+.learning-course-toolbar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.learning-course-toolbar .learning-course-search { flex: 1 1 220px; margin: 0; }
+.learning-batch-notice { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent-bg); color: var(--accent-bright); font-size: 12.5px; margin: 8px 0; }
+.learning-home-list { display: flex; flex-direction: column; gap: 8px; }
+.learning-home-card.is-compact-row { display: grid; grid-template-columns: 96px minmax(0, 1.4fr) 150px 96px auto; align-items: center; gap: 12px; padding: 10px 14px; }
+.learning-home-card.is-compact-row h3 { margin: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.learning-home-card.is-compact-row p { margin: 0; font-size: 12px; }
+.learning-home-card.is-compact-row .learning-card-progress { display: none; }
+.learning-home-card.is-compact-row .learning-card-actions { margin: 0; }
