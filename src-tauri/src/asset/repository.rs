@@ -427,6 +427,7 @@ pub fn search(db: &Connection, request: &CoreSearchRequest) -> Result<Page<Asset
       AND (?3='' OR instr(lower(u.name),?3)>0 OR instr(lower(u.description),?3)>0 OR instr(lower(u.source_url),?3)>0 OR instr(lower(u.author),?3)>0
        OR EXISTS(SELECT 1 FROM localized_tags t WHERE instr(lower(t.name),?3)>0 AND ((u.kind='legacy' AND EXISTS(SELECT 1 FROM asset_localized_tags a WHERE a.asset_id=u.owner_id AND a.tag_id=t.id)) OR (u.kind='media' AND EXISTS(SELECT 1 FROM media_entry_tags m WHERE m.entry_id=u.owner_id AND m.tag_id=t.id)) OR (u.kind='entity' AND EXISTS(SELECT 1 FROM asset_entity_tags e WHERE e.entity_id=u.owner_id AND e.tag_id=t.id))))
        OR EXISTS(SELECT 1 FROM asset_ai_analysis a WHERE a.asset_id=u.id AND (instr(lower(a.description),?3)>0 OR EXISTS(SELECT 1 FROM json_each(a.keywords) k WHERE instr(lower(k.value),?3)>0)))
+       OR EXISTS(SELECT 1 FROM prompts pr WHERE pr.asset_id=u.id AND (instr(lower(pr.content),?3)>0 OR instr(lower(pr.model),?3)>0 OR instr(lower(pr.parameters),?3)>0))
        OR EXISTS(SELECT 1 FROM asset_sources s WHERE s.asset_id=u.id AND (instr(lower(s.url),?3)>0 OR instr(lower(s.author),?3)>0))
        OR EXISTS(SELECT 1 FROM projects p WHERE instr(lower(p.name),?3)>0 AND {project_links}){download_text})
       AND (?4 IS NULL OR (dcc_asset_source_type(u.source_url)=?4 AND (trim(u.source_url)<>'' OR (NOT EXISTS(SELECT 1 FROM asset_sources s WHERE s.asset_id=u.id AND s.url<>''){local_download_filter}))) OR EXISTS(SELECT 1 FROM asset_sources s WHERE s.asset_id=u.id AND s.source_type=?4){download_filter})
@@ -491,7 +492,103 @@ pub fn search(db: &Connection, request: &CoreSearchRequest) -> Result<Page<Asset
     })
 }
 
-fn hydrate_page_assets(db: &Connection, items: &mut [Asset], locale: &str) -> Result<(), String> {
+pub(crate) fn list_candidate_assets(
+    db: &Connection,
+    request: &CoreSearchRequest,
+) -> Result<Vec<Asset>, String> {
+    if !matches!(request.locale.as_str(), "zh-CN" | "en") {
+        return Err("不支持的资产语言".into());
+    }
+    if let Some(kind) = &request.asset_type {
+        if !matches!(
+            kind.as_str(),
+            "asset" | "image" | "audio" | "video" | "model" | "prompt" | "shot"
+        ) {
+            return Err("未知资产类型".into());
+        }
+    }
+    if let Some(source) = &request.source {
+        if !matches!(
+            source.as_str(),
+            "local" | "fab" | "youtube" | "pinterest" | "web" | "other"
+        ) {
+            return Err("未知资产来源筛选".into());
+        }
+    }
+    if let Some(id) = &request.project_id {
+        uuid::Uuid::parse_str(id).map_err(|_| "项目标识无效")?;
+    }
+    db.create_scalar_function(
+        "dcc_asset_source_type",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(source_type(&ctx.get::<String>(0)?)),
+    )
+    .map_err(|e| e.to_string())?;
+    let downloads: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='media_sources')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let download_filter = if downloads {
+        " OR EXISTS(SELECT 1 FROM media_sources d WHERE u.kind='media' AND d.media_id=u.owner_id AND dcc_asset_source_type(d.url)=?3)"
+    } else {
+        ""
+    };
+    let local_download_filter = if downloads {
+        " AND NOT EXISTS(SELECT 1 FROM media_sources d WHERE u.kind='media' AND d.media_id=u.owner_id AND d.url<>'')"
+    } else {
+        ""
+    };
+    let project_links = "((u.kind='legacy' AND EXISTS(SELECT 1 FROM project_assets l WHERE l.project_id=p.id AND l.asset_id=u.owner_id)) OR (u.kind='media' AND EXISTS(SELECT 1 FROM project_media_entries l WHERE l.project_id=p.id AND l.entry_id=u.owner_id)) OR (u.kind='entity' AND EXISTS(SELECT 1 FROM asset_entity_projects l WHERE l.project_id=p.id AND l.entity_id=u.owner_id)))";
+    let projects = format!("EXISTS(SELECT 1 FROM projects p WHERE p.id=?4 AND {project_links})");
+    let sql = format!(
+        "{VIEW} SELECT u.id,u.owner_id,u.kind,u.asset_type,u.name,u.description,u.created_at,u.updated_at,u.deleted_at IS NOT NULL
+         FROM unified u WHERE u.deleted_at IS NULL AND (?2 IS NULL OR u.asset_type=?2)
+         AND (?3 IS NULL OR (dcc_asset_source_type(u.source_url)=?3 AND (trim(u.source_url)<>'' OR (NOT EXISTS(SELECT 1 FROM asset_sources s WHERE s.asset_id=u.id AND s.url<>''){local_download_filter}))) OR EXISTS(SELECT 1 FROM asset_sources s WHERE s.asset_id=u.id AND s.source_type=?3){download_filter})
+         AND (?4 IS NULL OR {projects})
+         ORDER BY u.updated_at DESC, u.id"
+    );
+    let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
+    let items = stmt
+        .query_map(
+            params![
+                request.locale,
+                request.asset_type,
+                request.source,
+                request.project_id
+            ],
+            |r| {
+                Ok(Asset {
+                    id: r.get(0)?,
+                    origin: CoreOrigin {
+                        id: r.get(1)?,
+                        kind: r.get(2)?,
+                    },
+                    asset_type: r.get(3)?,
+                    name: r.get(4)?,
+                    description: r.get(5)?,
+                    created_at: r.get(6)?,
+                    updated_at: r.get(7)?,
+                    deleted: r.get(8)?,
+                    tags: vec![],
+                    thumbnail: None,
+                })
+            },
+        )
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(items)
+}
+
+pub(crate) fn hydrate_page_assets(
+    db: &Connection,
+    items: &mut [Asset],
+    locale: &str,
+) -> Result<(), String> {
     if items.is_empty() {
         return Ok(());
     }

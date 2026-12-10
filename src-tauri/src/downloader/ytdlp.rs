@@ -52,8 +52,11 @@ pub fn download_args(request: &DownloadRequest, folder: &Path) -> Result<Vec<Str
         .map(str::to_string),
     );
     let height = match request.quality.as_str() {
+        "2160p" => Some(2160),
+        "1440p" => Some(1440),
         "1080p" => Some(1080),
         "720p" => Some(720),
+        "480p" => Some(480),
         _ => None,
     };
     let selection = if request.format != "best" {
@@ -71,7 +74,8 @@ pub fn download_args(request: &DownloadRequest, folder: &Path) -> Result<Vec<Str
     };
     args.extend(["-f".into(), selection]);
     if request.audio_only {
-        args.extend(["-x", "--audio-format", "mp3"].map(str::to_string));
+        let audio_fmt = request.audio_format.as_deref().unwrap_or("mp3");
+        args.extend(["-x".into(), "--audio-format".into(), audio_fmt.into()]);
     } else {
         args.extend(["--merge-output-format", "mp4/webm/mkv"].map(str::to_string));
     }
@@ -100,6 +104,7 @@ mod tests {
             format: "best".into(),
             quality: "720p".into(),
             audio_only: false,
+            audio_format: None,
             subtitles: true,
             output_mode: "library".into(),
         };

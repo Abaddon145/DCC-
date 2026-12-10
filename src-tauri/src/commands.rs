@@ -2104,16 +2104,33 @@ pub fn get_translation_settings(state: State<AppState>) -> Result<TranslationSet
     let preferences = state.translation_preferences()?;
     let baidu_configured = state.translation_service.configured("baidu");
     let deepseek_configured = state.translation_service.configured("deepseek");
+    let vision_configured = crate::translation_service::vision_key_configured()
+        || state.translation_service.configured("vision");
     Ok(TranslationSettings {
         provider: preferences.provider_order[0].clone(),
         configured: baidu_configured || deepseek_configured,
         baidu_configured,
         deepseek_configured,
+        vision_configured,
         usage: state.translation_service.usage()?,
         preferences,
         fab_auto_translate,
         content_language,
     })
+}
+
+#[tauri::command]
+pub fn save_vision_credentials(state: State<AppState>, api_key: String) -> Result<(), String> {
+    crate::translation_service::save_vision_key(&api_key)?;
+    state.translation_service.clear_blocks();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_vision_credentials(state: State<AppState>) -> Result<(), String> {
+    crate::translation_service::delete_vision_key()?;
+    state.translation_service.clear_blocks();
+    Ok(())
 }
 
 #[tauri::command]

@@ -333,14 +333,16 @@ impl AppState {
                 format!("应用设置未保存，下次打开会重试升级前保护：{error}"),
             );
         }
+        let translation_service = crate::translation_service::TranslationService::open(
+            &config_dir.join("translation-cache.sqlite"),
+        )?;
+        translation_service.set_preferences(settings.translation_preferences.clone());
         Ok(Self {
             learning_runtime: Default::default(),
             external_videos: Mutex::default(),
             tasks: crate::tasks::TaskRegistry::load(config_dir.join("task-journal.json")),
             knowledge_editing: AtomicBool::new(false),
-            translation_service: crate::translation_service::TranslationService::open(
-                &config_dir.join("translation-cache.sqlite"),
-            )?,
+            translation_service,
             settings_path,
             settings: Mutex::new(settings),
             startup_warning: Mutex::new(warning),
@@ -946,9 +948,10 @@ impl AppState {
         value.validate()?;
         let mut settings = self.settings.lock().map_err(|_| "设置锁已损坏")?;
         let mut next = settings.clone();
-        next.translation_preferences = value;
+        next.translation_preferences = value.clone();
         write_settings(&self.settings_path, &next)?;
         *settings = next;
+        self.translation_service.set_preferences(value);
         self.translation_service.clear_blocks();
         Ok(())
     }

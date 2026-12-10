@@ -646,6 +646,71 @@ pub fn open_download_output(
     open::that_detached(folder).map_err(|_| "无法打开下载目录".into())
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadCleanupReport {
+    pub removed_dirs: usize,
+    pub freed_bytes: u64,
+}
+
+fn dir_size(path: &Path) -> u64 {
+    let mut total = 0u64;
+    if let Ok(entries) = std::fs::read_dir(path) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                total = total.saturating_add(dir_size(&p));
+            } else if let Ok(meta) = entry.metadata() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+#[tauri::command]
+pub fn clean_download_temp_workspace(
+    state: tauri::State<'_, crate::state::AppState>,
+) -> Result<DownloadCleanupReport, String> {
+    let library_id = state.active_library_id()?;
+    let active_ids: std::collections::HashSet<String> = state
+        .tasks
+        .list(&library_id)?
+        .into_iter()
+        .filter(|t| matches!(t.status.as_str(), "queued" | "running" | "paused"))
+        .map(|t| t.id)
+        .collect();
+    let base = state.with_active_mut(|a| Ok(a.base_dir.clone()))?;
+    let root = base.join(".dcc").join("runtime").join("downloads");
+    if !root.is_dir() {
+        return Ok(DownloadCleanupReport {
+            removed_dirs: 0,
+            freed_bytes: 0,
+        });
+    }
+    let mut removed_dirs = 0usize;
+    let mut freed_bytes = 0u64;
+    for entry in std::fs::read_dir(&root)
+        .map_err(|e| e.to_string())?
+        .flatten()
+    {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !path.is_dir() || active_ids.contains(&name) {
+            continue;
+        }
+        let bytes = dir_size(&path);
+        if std::fs::remove_dir_all(&path).is_ok() {
+            removed_dirs += 1;
+            freed_bytes = freed_bytes.saturating_add(bytes);
+        }
+    }
+    Ok(DownloadCleanupReport {
+        removed_dirs,
+        freed_bytes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -757,6 +822,7 @@ mod tests {
                 format: "best".into(),
                 quality: "best".into(),
                 audio_only: audio,
+                audio_format: None,
                 subtitles: false,
                 output_mode: "library".into(),
             };

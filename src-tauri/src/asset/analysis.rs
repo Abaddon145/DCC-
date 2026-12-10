@@ -9,6 +9,26 @@ pub fn get_checked(
     analysis_id: Option<&str>,
     stop: &dyn Fn() -> bool,
 ) -> Result<Option<AssetAnalysis>, String> {
+    get_checked_for_models(
+        db,
+        base,
+        asset_id,
+        analysis_id,
+        Some((
+            crate::translation_service::MODEL,
+            crate::translation_service::MODEL,
+        )),
+        stop,
+    )
+}
+pub fn get_checked_for_models(
+    db: &Connection,
+    base: &std::path::Path,
+    asset_id: &str,
+    analysis_id: Option<&str>,
+    active_models: Option<(&str, &str)>,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<AssetAnalysis>, String> {
     if stop() {
         return Err("分析核验已停止".into());
     }
@@ -27,9 +47,16 @@ pub fn get_checked(
             |r| r.get(0),
         )
         .map_err(|e| e.to_string())?;
+    let expected_model = active_models.map(|(text_model, vision_model)| {
+        if saved.mode == AnalysisMode::Visual {
+            vision_model
+        } else {
+            text_model
+        }
+    });
     if snapshot.is_empty() {
         saved.validity_message = "旧结果没有核验快照，请重新预览资料".into();
-    } else if saved.model != crate::translation_service::MODEL
+    } else if expected_model.is_some_and(|m| saved.model != m)
         || saved.format_version != FORMAT_VERSION
     {
         saved.validity = "stale".into();
@@ -134,6 +161,27 @@ pub fn apply_keywords(
     service::set_tags_in_tx(&tx, asset_id, locale, &tags)?;
     tx.commit().map_err(|e| e.to_string())
 }
+pub fn apply_description(
+    db: &mut Connection,
+    asset_id: &str,
+    analysis_id: &str,
+    locale: &str,
+) -> Result<(), String> {
+    uuid::Uuid::parse_str(analysis_id).map_err(|_| "分析结果标识无效")?;
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    service::active_origin(&tx, asset_id)?;
+    let saved = tx
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM asset_ai_analysis WHERE id=?1 AND asset_id=?2"),
+            params![analysis_id, asset_id],
+            read,
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or("分析结果不属于当前资产")?;
+    service::set_description_in_tx(&tx, asset_id, locale, &saved.description)?;
+    tx.commit().map_err(|e| e.to_string())
+}
 
 pub async fn run(
     app: tauri::AppHandle,
@@ -156,16 +204,22 @@ pub async fn run(
                 || state.active_library_id().ok().as_deref()
                     != Some(prepare_task.library_id.as_str())
         };
-        let input =
-            crate::ai::analyzer::load_confirmed_controlled(&db, &base, &prepare_request, &stop)?;
+        let input = crate::ai::analyzer::load_confirmed_for_model(
+            &db,
+            &base,
+            &prepare_request,
+            None,
+            &stop,
+        )?;
         let cached = if prepare_request.force {
             None
         } else {
-            cached(
+            cached_for_model(
                 &db,
                 &prepare_request.asset_id,
                 &input.preview.fingerprint,
                 input.preview.mode,
+                &input.preview.model,
             )?
         };
         if stop() {
@@ -226,7 +280,7 @@ pub async fn run(
                 || state.active_library_id().ok().as_deref() != Some(task.library_id.as_str())
         };
         let confirmed =
-            crate::ai::analyzer::load_confirmed_controlled(&db, &base, &request, &stop)?;
+            crate::ai::analyzer::load_confirmed_for_model(&db, &base, &request, None, &stop)?;
         if confirmed.preview.fingerprint != input.preview.fingerprint {
             return Err("资料已改变，结果未写入".into());
         }
@@ -284,8 +338,23 @@ pub fn cached(
     fingerprint: &str,
     mode: AnalysisMode,
 ) -> Result<Option<AssetAnalysis>, String> {
+    cached_for_model(
+        db,
+        asset_id,
+        fingerprint,
+        mode,
+        crate::translation_service::MODEL,
+    )
+}
+pub fn cached_for_model(
+    db: &Connection,
+    asset_id: &str,
+    fingerprint: &str,
+    mode: AnalysisMode,
+    model: &str,
+) -> Result<Option<AssetAnalysis>, String> {
     service::active_origin(db, asset_id)?;
-    db.query_row(&format!("SELECT {COLUMNS} FROM asset_ai_analysis WHERE asset_id=?1 AND input_fingerprint=?2 AND model=?3 AND mode=?4 AND format_version=?5 ORDER BY created_at DESC,id DESC LIMIT 1"),params![asset_id,fingerprint,crate::translation_service::MODEL,mode.as_str(),FORMAT_VERSION],read).optional().map_err(|e|e.to_string())
+    db.query_row(&format!("SELECT {COLUMNS} FROM asset_ai_analysis WHERE asset_id=?1 AND input_fingerprint=?2 AND model=?3 AND mode=?4 AND format_version=?5 ORDER BY created_at DESC,id DESC LIMIT 1"),params![asset_id,fingerprint,model,mode.as_str(),FORMAT_VERSION],read).optional().map_err(|e|e.to_string())
 }
 pub fn validate_answer(answer: &AnalysisAnswer) -> Result<(), String> {
     let text = [
@@ -327,7 +396,12 @@ pub fn save(
         .map(|s| s.trim())
         .filter(|s| seen.insert(s.to_lowercase()))
         .collect();
-    db.execute("INSERT INTO asset_ai_analysis(id,asset_id,description,keywords,scene,style,camera,lighting,mood,model,mode,input_fingerprint,format_version,created_at,actual_tokens,input_snapshot) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",params![id,input.preview.asset_id,answer.description,serde_json::to_string(&keywords).map_err(|e|e.to_string())?,answer.scene,answer.style,answer.camera,answer.lighting,answer.mood,crate::translation_service::MODEL,input.preview.mode.as_str(),input.preview.fingerprint,FORMAT_VERSION,chrono::Utc::now().to_rfc3339(),tokens,crate::ai::analyzer::saved_snapshot(input)?]).map_err(|e|e.to_string())?;
+    let model_name = if input.preview.model.trim().is_empty() {
+        crate::translation_service::MODEL
+    } else {
+        input.preview.model.trim()
+    };
+    db.execute("INSERT INTO asset_ai_analysis(id,asset_id,description,keywords,scene,style,camera,lighting,mood,model,mode,input_fingerprint,format_version,created_at,actual_tokens,input_snapshot) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",params![id,input.preview.asset_id,answer.description,serde_json::to_string(&keywords).map_err(|e|e.to_string())?,answer.scene,answer.style,answer.camera,answer.lighting,answer.mood,model_name,input.preview.mode.as_str(),input.preview.fingerprint,FORMAT_VERSION,chrono::Utc::now().to_rfc3339(),tokens,crate::ai::analyzer::saved_snapshot(input)?]).map_err(|e|e.to_string())?;
     db.query_row(
         &format!("SELECT {COLUMNS} FROM asset_ai_analysis WHERE id=?1"),
         [id],

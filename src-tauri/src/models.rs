@@ -896,6 +896,8 @@ pub struct TranslationSettings {
     pub provider: String,
     pub baidu_configured: bool,
     pub deepseek_configured: bool,
+    #[serde(default)]
+    pub vision_configured: bool,
     pub preferences: crate::translation_service::TranslationPreferences,
     pub usage: crate::translation_service::TranslationUsage,
     pub configured: bool,
@@ -1175,6 +1177,22 @@ pub struct ReferenceBoardItem {
     pub z_index: i64,
     pub source_asset_id: Option<String>,
     pub source_image_id: Option<String>,
+    #[serde(default)]
+    pub flip_x: bool,
+    #[serde(default)]
+    pub flip_y: bool,
+    #[serde(default)]
+    pub grayscale: bool,
+    #[serde(default = "default_reference_opacity")]
+    pub opacity: f64,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub note: String,
+}
+
+fn default_reference_opacity() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1201,6 +1219,18 @@ pub struct ReferenceBoardItemTransform {
     pub height: f64,
     pub rotation: f64,
     pub z_index: i64,
+    #[serde(default)]
+    pub flip_x: Option<bool>,
+    #[serde(default)]
+    pub flip_y: Option<bool>,
+    #[serde(default)]
+    pub grayscale: Option<bool>,
+    #[serde(default)]
+    pub opacity: Option<f64>,
+    #[serde(default)]
+    pub locked: Option<bool>,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -7,6 +7,8 @@ pub struct DownloadRequest {
     pub format: String,
     pub quality: String,
     pub audio_only: bool,
+    #[serde(default)]
+    pub audio_format: Option<String>,
     pub subtitles: bool,
     pub output_mode: String,
 }
@@ -85,7 +87,10 @@ impl DownloadSettings {
                 self.cookie_source.as_str(),
                 "none" | "file" | "edge" | "chrome"
             )
-            || !matches!(self.default_quality.as_str(), "best" | "1080p" | "720p")
+            || !matches!(
+                self.default_quality.as_str(),
+                "best" | "2160p" | "1440p" | "1080p" | "720p" | "480p"
+            )
         {
             return Err("下载设置无效".into());
         }

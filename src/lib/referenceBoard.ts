@@ -105,3 +105,37 @@ export function visibleItems(items: ReferenceBoardItem[], view: BoardView, viewp
 }
 
 export function cloneItems(items: ReferenceBoardItem[]) { return items.map(item => ({ ...item })); }
+
+export type AlignMode = "left" | "centerX" | "right" | "top" | "centerY" | "bottom" | "matchWidth" | "matchHeight";
+
+export function snapToGrid(value: number, gridSize = 24): number {
+  return Math.round(value / gridSize) * gridSize;
+}
+
+export function alignItems(items: ReferenceBoardItem[], selectedIds: Set<string>, mode: AlignMode): ReferenceBoardItem[] {
+  const targets = items.filter(item => selectedIds.has(item.id) && !item.locked);
+  if (targets.length < 2) return items;
+  const bounds = selectionBounds(targets);
+  if (!bounds) return items;
+  const centerX = (bounds.left + bounds.right) / 2;
+  const centerY = (bounds.top + bounds.bottom) / 2;
+  const refTarget = [...targets].sort((a, b) => a.zIndex - b.zIndex)[0];
+  const updates = new Map<string, Partial<ReferenceBoardItem>>();
+  for (const item of targets) {
+    const b = itemBounds(item);
+    if (mode === "left") updates.set(item.id, { x: item.x + (bounds.left - b.left) });
+    else if (mode === "right") updates.set(item.id, { x: item.x + (bounds.right - b.right) });
+    else if (mode === "centerX") updates.set(item.id, { x: item.x + (centerX - (b.left + b.right) / 2) });
+    else if (mode === "top") updates.set(item.id, { y: item.y + (bounds.top - b.top) });
+    else if (mode === "bottom") updates.set(item.id, { y: item.y + (bounds.bottom - b.bottom) });
+    else if (mode === "centerY") updates.set(item.id, { y: item.y + (centerY - (b.top + b.bottom) / 2) });
+    else if (mode === "matchWidth") {
+      const ratio = refTarget.width / Math.max(1, item.width);
+      updates.set(item.id, { width: refTarget.width, height: Math.max(1, item.height * ratio) });
+    } else if (mode === "matchHeight") {
+      const ratio = refTarget.height / Math.max(1, item.height);
+      updates.set(item.id, { height: refTarget.height, width: Math.max(1, item.width * ratio) });
+    }
+  }
+  return items.map(item => updates.has(item.id) ? { ...item, ...updates.get(item.id)! } : item);
+}

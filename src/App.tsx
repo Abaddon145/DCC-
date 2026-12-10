@@ -814,7 +814,8 @@ export default function App() {
   const heading = activeSmartId ? smartCollections.find(item => item.id === activeSmartId)?.name || "智能集合" : view === "favorites" ? "我的收藏" : view === "recent" ? "最近查看" : view === "health" ? "素材库检查" : request.categoryIds.length ? meta.categories.find(c => c.id === request.categoryIds[0])?.name || "素材库" : "全部素材";
   const openAi = (launch: AiLaunch) => { setAiLaunch(launch); changeView("aiAssistant"); };
   const mediaKind: MediaKind | null = view === "imageLibrary" ? "image" : view === "modelLibrary" ? "model" : view === "audioLibrary" ? "audio" : view === "videoLibrary" ? "video" : null;
-  useEffect(()=>{setCoreScope("normal");},[view,activeLibraryId]);
+  useEffect(()=>{if(view!=="library")setCoreScope("normal");},[view]);
+  useEffect(()=>{setCoreScope("normal");},[activeLibraryId]);
   const activeFilterText = useMemo(() => [request.tags, request.dccTools, request.versions, request.formats, request.licenses].flat().slice(0, 3), [request]);
   useEffect(()=>{
     let active=true;let dispose:(()=>void)|undefined;

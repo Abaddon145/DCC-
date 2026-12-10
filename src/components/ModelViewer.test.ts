@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { vi } from "vitest";
-import { ImageBitmapLoader } from "three";
+import { ImageBitmapLoader, BoxGeometry, Mesh, MeshStandardMaterial } from "three";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import tauriConfig from "../../src-tauri/tauri.conf.json";
-import { objMaterialPaths, resolveModelResource } from "./ModelViewer";
+import { computeModelSceneStats, objMaterialPaths, resolveModelResource } from "./ModelViewer";
 
 describe("model material resources", () => {
   const modelUrl = "http://dcc-media.localhost/library/bundle/model-id/scene.obj";
@@ -41,5 +41,14 @@ describe("embedded GLB textures and compact model controls", () => {
     const styles = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
     expect(styles).toMatch(/\.model-viewer-shell\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/s);
     expect(styles).toMatch(/\.model-viewer-tools\s*\{[^}]*position:\s*relative[^}]*flex-wrap:\s*wrap/s);
+  });
+
+  it("computes triangle, vertex, material and bounding box stats accurately", () => {
+    const mesh = new Mesh(new BoxGeometry(2, 4, 6), new MeshStandardMaterial());
+    const stats = computeModelSceneStats(mesh);
+    expect(stats.triangles).toBe(12);
+    expect(stats.vertices).toBe(24);
+    expect(stats.materials).toBe(1);
+    expect(stats.dimensions).toEqual([2, 4, 6]);
   });
 });

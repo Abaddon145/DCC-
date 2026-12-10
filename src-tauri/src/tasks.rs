@@ -1125,6 +1125,7 @@ mod task_timestamp_tests {
             format: "best".into(),
             quality: "best".into(),
             audio_only: false,
+            audio_format: None,
             subtitles: false,
             output_mode: "library".into(),
         });
@@ -1379,6 +1380,7 @@ mod download_lifecycle_tests {
             format: "best".into(),
             quality: "best".into(),
             audio_only: false,
+            audio_format: None,
             subtitles: false,
             output_mode: "library".into(),
         })

@@ -1,7 +1,10 @@
 import {invoke} from "@tauri-apps/api/core";
-import type {Asset,AssetFile,AssetSource,AssetVersion,CoreAssetDetail,CoreSearchRequest,CoreSourceInput,CoreVersionInput,Page,ScanRow,SourceFileRef} from "./types";
+import type {Asset,AssetFile,AssetSource,AssetVersion,CoreAssetDetail,CoreSearchRequest,CoreSourceInput,CoreVersionInput,EmbeddingIndexReport,Page,ScanRow,SemanticSearchStatus,SourceFileRef} from "./types";
 export const coreApi={
   search:(expectedLibraryId:string,request:CoreSearchRequest)=>invoke<Page<Asset>>("search_core_assets",{expectedLibraryId,request}),
+  semanticStatus:(expectedLibraryId:string,locale:string)=>invoke<SemanticSearchStatus>("get_semantic_search_status",{expectedLibraryId,locale}),
+  indexEmbeddings:(expectedLibraryId:string,locale:string,batchSize=48)=>invoke<EmbeddingIndexReport>("index_asset_embeddings",{expectedLibraryId,locale,batchSize}),
+  semanticSearch:(expectedLibraryId:string,request:CoreSearchRequest)=>invoke<Page<Asset>>("semantic_search_core_assets",{expectedLibraryId,request}),
   get:(expectedLibraryId:string,assetId:string,locale:string)=>invoke<CoreAssetDetail>("get_core_asset",{expectedLibraryId,assetId,locale}),
   scanPage:(expectedLibraryId:string,taskId:string,offset=0)=>invoke<Page<ScanRow>>("get_asset_scan_page",{expectedLibraryId,taskId,offset,limit:100}),
   tags:(expectedLibraryId:string,assetId:string,locale:string,tags:string[])=>invoke<void>("set_core_asset_tags",{expectedLibraryId,assetId,locale,tags}),

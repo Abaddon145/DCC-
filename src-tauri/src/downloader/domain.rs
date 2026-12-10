@@ -43,8 +43,16 @@ pub fn validate_url(input: &str) -> Result<String, String> {
 }
 pub fn validate_request(request: &DownloadRequest) -> Result<(), String> {
     validate_url(&request.url)?;
+    let valid_audio = request
+        .audio_format
+        .as_deref()
+        .is_none_or(|fmt| matches!(fmt, "mp3" | "m4a" | "flac" | "wav"));
     if !valid_format(&request.format)
-        || !matches!(request.quality.as_str(), "best" | "1080p" | "720p")
+        || !valid_audio
+        || !matches!(
+            request.quality.as_str(),
+            "best" | "2160p" | "1440p" | "1080p" | "720p" | "480p"
+        )
         || !matches!(request.output_mode.as_str(), "library" | "libraryAndFolder")
     {
         return Err("下载格式、质量或输出方式无效".into());
@@ -124,12 +132,16 @@ mod tests {
         let mut request = DownloadRequest {
             url: "https://example.com/a".into(),
             format: "best".into(),
-            quality: "1080p".into(),
+            quality: "2160p".into(),
             audio_only: false,
+            audio_format: Some("flac".into()),
             subtitles: true,
             output_mode: "library".into(),
         };
         assert!(validate_request(&request).is_ok());
+        request.audio_format = Some("exe".into());
+        assert!(validate_request(&request).is_err());
+        request.audio_format = None;
         request.format = "best --exec calc".into();
         assert!(validate_request(&request).is_err());
     }

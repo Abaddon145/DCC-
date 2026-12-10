@@ -84,14 +84,27 @@ pub async fn prepare_asset_analysis(
     uuid(&asset_id)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
+        let prefs = state.translation_preferences()?;
+        let active_model = if mode == super::intelligence_models::AnalysisMode::Visual {
+            prefs.effective_vision_model()
+        } else {
+            prefs.effective_text_model()
+        };
         let base =
             current(state.with_library_if_id(&expected_library_id, |_, base| Ok(base.to_owned())))?;
         let db = crate::tasks::open_media_worker_connection(&base.join("library.db"))?;
         let resource = app.path().resource_dir().ok();
         let stop =
             || state.active_library_id().ok().as_deref() != Some(expected_library_id.as_str());
-        let preview =
-            crate::ai::analyzer::prepare(&db, &base, resource.as_deref(), &asset_id, mode, &stop)?;
+        let preview = crate::ai::analyzer::prepare_with_model(
+            &db,
+            &base,
+            resource.as_deref(),
+            &asset_id,
+            mode,
+            Some(&active_model),
+            &stop,
+        )?;
         if stop() {
             return Err("素材库已切换，请在当前库重新预览".into());
         }
@@ -110,13 +123,22 @@ pub async fn get_asset_analysis(
     uuid(&asset_id)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
+        let prefs = state.translation_preferences()?;
+        let text_model = prefs.effective_text_model();
+        let vision_model = prefs.effective_vision_model();
         let base =
             current(state.with_library_if_id(&expected_library_id, |_, base| Ok(base.to_owned())))?;
         let db = crate::tasks::open_media_worker_connection(&base.join("library.db"))?;
         let stop =
             || state.active_library_id().ok().as_deref() != Some(expected_library_id.as_str());
-        let result =
-            super::analysis::get_checked(&db, &base, &asset_id, analysis_id.as_deref(), &stop)?;
+        let result = super::analysis::get_checked_for_models(
+            &db,
+            &base,
+            &asset_id,
+            analysis_id.as_deref(),
+            Some((&text_model, &vision_model)),
+            &stop,
+        )?;
         if stop() {
             return Err("素材库已切换，未返回旧库分析".into());
         }
@@ -138,6 +160,20 @@ pub fn apply_asset_analysis_tags(
     uuid(&analysis_id)?;
     current(state.with_library_mut_if_id(&expected_library_id, |db, _| {
         super::analysis::apply_keywords(db, &asset_id, &analysis_id, &locale, &selected)
+    }))
+}
+#[tauri::command]
+pub fn apply_asset_analysis_description(
+    state: State<AppState>,
+    expected_library_id: String,
+    asset_id: String,
+    analysis_id: String,
+    locale: String,
+) -> Result<(), String> {
+    uuid(&asset_id)?;
+    uuid(&analysis_id)?;
+    current(state.with_library_mut_if_id(&expected_library_id, |db, _| {
+        super::analysis::apply_description(db, &asset_id, &analysis_id, &locale)
     }))
 }
 #[tauri::command]
@@ -179,6 +215,104 @@ pub fn search_core_assets(
 ) -> Result<Page<Asset>, String> {
     current(state.with_library_if_id(&expected_library_id, |db, _| {
         repository::search(db, &request)
+    }))
+}
+#[tauri::command]
+pub fn get_semantic_search_status(
+    state: State<AppState>,
+    expected_library_id: String,
+    locale: String,
+) -> Result<crate::search::semantic::SemanticSearchStatus, String> {
+    let prefs = state.translation_preferences()?;
+    let model = prefs.effective_embedding_model();
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        crate::search::semantic::status(db, model.as_deref(), &locale)
+    }))
+}
+#[tauri::command]
+pub async fn index_asset_embeddings(
+    app: tauri::AppHandle,
+    expected_library_id: String,
+    locale: String,
+    batch_size: Option<usize>,
+) -> Result<crate::search::semantic::EmbeddingIndexReport, String> {
+    let state = app.state::<AppState>();
+    let prefs = state.translation_preferences()?;
+    let model = prefs
+        .effective_embedding_model()
+        .ok_or("请先在设置中心 → 在线服务 → 多模型路由中填写语义向量模型 ID")?;
+    let limit = prefs.deepseek_monthly_limit;
+    let cap = batch_size.unwrap_or(48).clamp(1, 160);
+    let pending = current(state.with_library_if_id(&expected_library_id, |db, _| {
+        crate::ai::embedding::pending_embedding_assets(db, &model, &locale, cap)
+    }))?;
+    let mut indexed = 0usize;
+    for chunk in pending.chunks(16) {
+        if state.active_library_id().ok().as_deref() != Some(expected_library_id.as_str()) {
+            return Err("向量索引期间素材库已切换，已停止写入".into());
+        }
+        let texts: Vec<String> = chunk.iter().map(|(_, text, _)| text.clone()).collect();
+        let (used_model, vectors) = state.translation_service.embed_texts(&texts, limit).await?;
+        current(state.with_library_mut_if_id(&expected_library_id, |db, _| {
+            let tx = db.transaction().map_err(|e| e.to_string())?;
+            for ((asset_id, _, fp), vec) in chunk.iter().zip(vectors.into_iter()) {
+                if crate::ai::embedding::store(
+                    &tx,
+                    &crate::ai::embedding::EmbeddingInput {
+                        asset_id: asset_id.clone(),
+                        vector: vec,
+                        model: used_model.clone(),
+                        input_fingerprint: fp.clone(),
+                    },
+                )
+                .is_ok()
+                {
+                    indexed += 1;
+                }
+            }
+            tx.commit().map_err(|e| e.to_string())
+        }))?;
+    }
+    let st = current(state.with_library_if_id(&expected_library_id, |db, _| {
+        crate::search::semantic::status(db, Some(&model), &locale)
+    }))?;
+    Ok(crate::search::semantic::EmbeddingIndexReport {
+        model,
+        indexed,
+        remaining: st.total_assets.saturating_sub(st.indexed_assets),
+        total_assets: st.total_assets,
+    })
+}
+#[tauri::command]
+pub async fn semantic_search_core_assets(
+    app: tauri::AppHandle,
+    expected_library_id: String,
+    request: CoreSearchRequest,
+) -> Result<Page<Asset>, String> {
+    let state = app.state::<AppState>();
+    if request.query.trim().is_empty() {
+        return current(state.with_library_if_id(&expected_library_id, |db, _| {
+            repository::search(db, &request)
+        }));
+    }
+    let prefs = state.translation_preferences()?;
+    let Some(model) = prefs.effective_embedding_model() else {
+        return current(state.with_library_if_id(&expected_library_id, |db, _| {
+            repository::search(db, &request)
+        }));
+    };
+    let (_, vectors) = state
+        .translation_service
+        .embed_texts(
+            &[request.query.trim().to_string()],
+            prefs.deepseek_monthly_limit,
+        )
+        .await?;
+    let Some(query_vec) = vectors.into_iter().next() else {
+        return Err("查询向量生成失败".into());
+    };
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        crate::search::semantic::hybrid_search(db, &request, &query_vec, &model)
     }))
 }
 #[tauri::command]

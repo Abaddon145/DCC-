@@ -29,7 +29,7 @@ export function DownloadSettingsPanel({notify}:{notify:(message:string,error?:bo
    <fieldset className="download-settings-group" disabled={busy}><legend>保存与下载</legend>
     <div className="download-settings-row"><label htmlFor="download-directory">默认下载目录</label><div className="download-directory-control"><input id="download-directory" readOnly value={settings.directory} placeholder="仅入库时无需设置"/><button className="secondary-button" onClick={()=>void choose()}>选择目录</button></div></div>
     <div className="download-settings-row"><label htmlFor="download-concurrency">下载并发</label><select id="download-concurrency" value={settings.concurrency} onChange={event=>patch({concurrency:Number(event.target.value)})}>{[1,2,3,4].map(n=><option key={n} value={n}>{n} 项</option>)}</select></div>
-    <div className="download-settings-row"><label htmlFor="download-quality">默认质量</label><select id="download-quality" value={settings.defaultQuality} onChange={event=>patch({defaultQuality:event.target.value})}><option value="best">最佳</option><option value="1080p">1080P</option><option value="720p">720P</option></select></div>
+    <div className="download-settings-row"><label htmlFor="download-quality">默认质量</label><select id="download-quality" value={settings.defaultQuality} onChange={event=>patch({defaultQuality:event.target.value})}><option value="best">最佳</option><option value="2160p">4K (2160P)</option><option value="1440p">2K (1440P)</option><option value="1080p">1080P</option><option value="720p">720P</option><option value="480p">480P</option></select></div>
     <p className="download-hint">仅入库时无需另存目录；原件将托管到当前素材库。</p>
    </fieldset>
    <fieldset className="download-settings-group" disabled={busy}><legend>网络与 Cookie</legend>

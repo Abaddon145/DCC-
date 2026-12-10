@@ -100,7 +100,7 @@ pub fn get(connection: &Connection, id: &str) -> Result<ReferenceBoardDetail, St
         }),
     ).optional().map_err(|e| e.to_string())?.ok_or("参考板不存在")?;
     let mut statement = connection.prepare(
-        "SELECT id,board_id,original_name,pixel_width,pixel_height,x,y,width,height,rotation,z_index,source_asset_id,source_image_id
+        "SELECT id,board_id,original_name,pixel_width,pixel_height,x,y,width,height,rotation,z_index,source_asset_id,source_image_id,flip_x,flip_y,grayscale,opacity,locked,note
          FROM reference_board_items WHERE board_id=?1 AND deleted_at IS NULL ORDER BY z_index,id",
     ).map_err(|e| e.to_string())?;
     board.items = statement
@@ -359,9 +359,9 @@ pub fn duplicate_items(
     let result = (|| -> Result<(), String> {
         for (index, (stored, item)) in staged.iter().enumerate() {
             transaction.execute(
-                "INSERT INTO reference_board_items(id,board_id,original_name,original_rel_path,thumbnail_rel_path,pixel_width,pixel_height,x,y,width,height,rotation,z_index,source_asset_id,source_image_id,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?16)",
-                params![stored.id,board_id,stored.original_name,stored.original_rel_path,stored.thumbnail_rel_path,stored.pixel_width,stored.pixel_height,item.x+28.0,item.y+28.0,item.width,item.height,item.rotation,start_z+index as i64,item.source_asset_id,item.source_image_id,now],
+                "INSERT INTO reference_board_items(id,board_id,original_name,original_rel_path,thumbnail_rel_path,pixel_width,pixel_height,x,y,width,height,rotation,z_index,source_asset_id,source_image_id,created_at,updated_at,flip_x,flip_y,grayscale,opacity,locked,note)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?16,?17,?18,?19,?20,0,?21)",
+                params![stored.id,board_id,stored.original_name,stored.original_rel_path,stored.thumbnail_rel_path,stored.pixel_width,stored.pixel_height,item.x+28.0,item.y+28.0,item.width,item.height,item.rotation,start_z+index as i64,item.source_asset_id,item.source_image_id,now,item.flip_x,item.flip_y,item.grayscale,item.opacity,item.note],
             ).map_err(|e| e.to_string())?;
         }
         transaction
@@ -428,6 +428,18 @@ pub fn save_changes(
         ).map_err(|e| e.to_string())?;
         if changed == 0 {
             return Err(format!("参考图不存在：{}", item.id));
+        }
+        if item.flip_x.is_some()
+            || item.flip_y.is_some()
+            || item.grayscale.is_some()
+            || item.opacity.is_some()
+            || item.locked.is_some()
+            || item.note.is_some()
+        {
+            transaction.execute(
+                "UPDATE reference_board_items SET flip_x=COALESCE(?1,flip_x),flip_y=COALESCE(?2,flip_y),grayscale=COALESCE(?3,grayscale),opacity=COALESCE(?4,opacity),locked=COALESCE(?5,locked),note=COALESCE(?6,note) WHERE id=?7 AND board_id=?8",
+                params![item.flip_x,item.flip_y,item.grayscale,item.opacity,item.locked,item.note,item.id,changes.board_id],
+            ).map_err(|e| e.to_string())?;
         }
     }
     let now = Utc::now().to_rfc3339();
@@ -677,12 +689,18 @@ fn row_to_item(row: &Row<'_>) -> rusqlite::Result<ReferenceBoardItem> {
         z_index: row.get(10)?,
         source_asset_id: row.get(11)?,
         source_image_id: row.get(12)?,
+        flip_x: row.get::<_, i64>(13)? != 0,
+        flip_y: row.get::<_, i64>(14)? != 0,
+        grayscale: row.get::<_, i64>(15)? != 0,
+        opacity: row.get(16)?,
+        locked: row.get::<_, i64>(17)? != 0,
+        note: row.get(18)?,
     })
 }
 
 fn item_by_id(connection: &Connection, id: &str) -> Result<ReferenceBoardItem, String> {
     connection.query_row(
-        "SELECT id,board_id,original_name,pixel_width,pixel_height,x,y,width,height,rotation,z_index,source_asset_id,source_image_id FROM reference_board_items WHERE id=?1",
+        "SELECT id,board_id,original_name,pixel_width,pixel_height,x,y,width,height,rotation,z_index,source_asset_id,source_image_id,flip_x,flip_y,grayscale,opacity,locked,note FROM reference_board_items WHERE id=?1",
         [id], row_to_item,
     ).optional().map_err(|e| e.to_string())?.ok_or_else(|| "参考图不存在".into())
 }
@@ -778,6 +796,15 @@ fn validate_transform(item: &ReferenceBoardItemTransform) -> Result<(), String> 
     {
         return Err("参考图变换数据无效".into());
     }
+    if item
+        .opacity
+        .is_some_and(|o| !o.is_finite() || !(0.05..=1.0).contains(&o))
+    {
+        return Err("参考图透明度须在 0.05–1 之间".into());
+    }
+    if item.note.as_ref().is_some_and(|n| n.chars().count() > 2000) {
+        return Err("参考图备注最多 2000 字".into());
+    }
     Ok(())
 }
 
@@ -838,7 +865,34 @@ fn composite_item(
 ) {
     let width = (item.width * scale).round().max(1.0) as u32;
     let height = (item.height * scale).round().max(1.0) as u32;
-    let resized = image::imageops::resize(source, width, height, FilterType::Lanczos3);
+    let mut resized = image::imageops::resize(source, width, height, FilterType::Lanczos3);
+    if item.flip_x {
+        image::imageops::flip_horizontal_in_place(&mut resized);
+    }
+    if item.flip_y {
+        image::imageops::flip_vertical_in_place(&mut resized);
+    }
+    let opacity = if item.opacity.is_finite() {
+        item.opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if item.grayscale || opacity < 1.0 {
+        for pixel in resized.pixels_mut() {
+            if item.grayscale {
+                let luma = (0.2126 * pixel[0] as f64
+                    + 0.7152 * pixel[1] as f64
+                    + 0.0722 * pixel[2] as f64)
+                    .round() as u8;
+                pixel[0] = luma;
+                pixel[1] = luma;
+                pixel[2] = luma;
+            }
+            if opacity < 1.0 {
+                pixel[3] = (pixel[3] as f64 * opacity).round() as u8;
+            }
+        }
+    }
     let cx = (item.x + item.width / 2.0 - min_x) * scale;
     let cy = (item.y + item.height / 2.0 - min_y) * scale;
     let angle = item.rotation.to_radians();
@@ -967,6 +1021,12 @@ mod tests {
                     height: 30.0,
                     rotation: 45.0,
                     z_index: 0,
+                    flip_x: None,
+                    flip_y: None,
+                    grayscale: None,
+                    opacity: None,
+                    locked: None,
+                    note: None,
                 }],
                 deleted_ids: vec![],
                 restored_ids: vec![],
@@ -983,6 +1043,76 @@ mod tests {
         )
         .unwrap();
         assert!(output.is_file());
+    }
+
+    #[test]
+    fn persists_pureref_item_flags_and_exports_grayscale_value_check() {
+        let (dir, mut connection) = database();
+        let board = create(&connection, "参考板").unwrap();
+        let source = dir.path().join("source.png");
+        RgbaImage::from_pixel(20, 20, Rgba([255, 0, 0, 255]))
+            .save(&source)
+            .unwrap();
+        let report = import_paths(
+            &mut connection,
+            dir.path(),
+            &board.id,
+            &[source.to_string_lossy().into()],
+            &ReferencePlacement { x: 0.0, y: 0.0 },
+        )
+        .unwrap();
+        let item = &report.items[0];
+        assert!(!item.flip_x && !item.grayscale && !item.locked);
+        assert_eq!(item.opacity, 1.0);
+        let transform = |opacity: f64| ReferenceBoardItemTransform {
+            id: item.id.clone(),
+            x: 0.0,
+            y: 0.0,
+            width: 20.0,
+            height: 20.0,
+            rotation: 0.0,
+            z_index: 0,
+            flip_x: Some(true),
+            flip_y: None,
+            grayscale: Some(true),
+            opacity: Some(opacity),
+            locked: Some(true),
+            note: Some("主光方向参考".into()),
+        };
+        let changes = |opacity: f64| ReferenceBoardChanges {
+            board_id: board.id.clone(),
+            name: None,
+            background: Some("#000000".into()),
+            view_x: None,
+            view_y: None,
+            view_scale: None,
+            items: vec![transform(opacity)],
+            deleted_ids: vec![],
+            restored_ids: vec![],
+        };
+        assert!(save_changes(&mut connection, dir.path(), changes(0.0)).is_err());
+        save_changes(&mut connection, dir.path(), changes(1.0)).unwrap();
+        let loaded = get(&connection, &board.id).unwrap();
+        let saved = &loaded.items[0];
+        assert!(saved.flip_x && saved.grayscale && saved.locked && !saved.flip_y);
+        assert_eq!(saved.note, "主光方向参考");
+        let output = dir.path().join("gray.png");
+        export_png(
+            &connection,
+            dir.path(),
+            &board.id,
+            &output,
+            &ReferenceExportOptions { scale: 2.0 },
+        )
+        .unwrap();
+        let exported = image::open(&output).unwrap().to_rgba8();
+        assert_eq!(exported.width(), 40);
+        let pixel = exported.get_pixel(20, 20);
+        assert_eq!(pixel[0], pixel[1]);
+        assert_eq!(pixel[1], pixel[2]);
+        let duplicated =
+            duplicate_items(&mut connection, dir.path(), &board.id, &[saved.id.clone()]).unwrap();
+        assert!(duplicated[0].flip_x && duplicated[0].grayscale && !duplicated[0].locked);
     }
 
     #[test]

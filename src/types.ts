@@ -41,7 +41,8 @@ export interface LibraryTask {
 }
 export interface CoreAssetImportRequest { paths: string[]; scanTaskId?: string|null; scanRowIds?: string[]; tags?: string[]; projectId?: string|null }
 
-export interface DownloadRequest {url:string;format:string;quality:string;audioOnly:boolean;subtitles:boolean;outputMode:"library"|"libraryAndFolder"}
+export interface DownloadRequest {url:string;format:string;quality:string;audioOnly:boolean;audioFormat?:"mp3"|"m4a"|"flac"|"wav";subtitles:boolean;outputMode:"library"|"libraryAndFolder"}
+export interface DownloadCleanupReport {removedDirs:number;freedBytes:number}
 export interface DownloadSettings {directory:string;concurrency:number;proxy:string;cookieSource:"none"|"file"|"edge"|"chrome";defaultQuality:string}
 export interface DownloadFormat {id:string;extension:string;width?:number|null;height?:number|null;fps?:number|null;videoCodec?:string|null;audioCodec?:string|null;size?:number|null;audioBitrate?:number|null;sampleRate?:number|null}
 export interface DownloadInfo {url:string;title:string;thumbnail:string|null;duration:number|null;author:string;platform:string;formats:DownloadFormat[];subtitleLanguages:string[];entries:{url:string;title:string;duration:number|null}[]}
@@ -442,7 +443,18 @@ export interface BrowserCapture { id:string; title:string; pageUrl:string; kind:
 export interface BrowserCaptureState { libraryId:string; name:string; submitted:number; otherLibraries:number; open:boolean }
 
 export type TranslationProvider = "baidu" | "deepseek";
-export interface TranslationPreferences { providerOrder: TranslationProvider[]; autoFallback: boolean; cacheEnabled: boolean; deepseekMonthlyLimit: number }
+export interface TranslationPreferences {
+  providerOrder: TranslationProvider[];
+  autoFallback: boolean;
+  cacheEnabled: boolean;
+  deepseekMonthlyLimit: number;
+  openaiBaseUrl?: string;
+  textModel?: string;
+  visionBaseUrl?: string;
+  visionModel?: string;
+  embeddingBaseUrl?: string;
+  embeddingModel?: string;
+}
 export interface TranslationUsage { month: string; deepseekTokens: number; creativeTokens?: number; courseTokens?: number; baiduCharacters: number; cacheEntries: number; cacheHits: number }
 export interface TranslationEstimate { characters: number; estimatedTokens: number }
 export interface FormTranslationCostInput { localizations: Record<string, LocalizedAssetText>; id?: string; sourceUrl: string; completeBilingual: boolean; autoTranslate?: boolean }
@@ -453,7 +465,7 @@ export interface TranslationCostEstimate {
   month: string; monthUsed: number; monthLimit: number; wouldExceed: boolean; onlineRequests: number;
   baiduCharacters: number; rows: TranslationCostRow[]; warnings: string[];
 }
-export interface TranslationSettings { provider: TranslationProvider; configured: boolean; baiduConfigured?: boolean; deepseekConfigured?: boolean; preferences?: TranslationPreferences; usage?: TranslationUsage; fabAutoTranslate: boolean; contentLanguage: ContentLanguage }
+export interface TranslationSettings { provider: TranslationProvider; configured: boolean; baiduConfigured?: boolean; deepseekConfigured?: boolean; visionConfigured?: boolean; preferences?: TranslationPreferences; usage?: TranslationUsage; fabAutoTranslate: boolean; contentLanguage: ContentLanguage }
 export interface TranslationRequest { sourceLanguage: ContentLanguage; targetLanguage: ContentLanguage; fields: LocalizedAssetText }
 export type TranslationTermMode = "translate" | "preserve";
 export interface TranslationTermInput { id?: string | null; sourceLanguage: ContentLanguage; targetLanguage: ContentLanguage; source: string; target: string; mode: TranslationTermMode; caseSensitive: boolean; enabled: boolean }
@@ -486,6 +498,12 @@ export interface ReferenceBoardItem {
   zIndex: number;
   sourceAssetId: string | null;
   sourceImageId: string | null;
+  flipX?: boolean;
+  flipY?: boolean;
+  grayscale?: boolean;
+  opacity?: number;
+  locked?: boolean;
+  note?: string;
 }
 
 export interface ReferenceBoardDetail {
@@ -508,6 +526,12 @@ export interface ReferenceBoardItemTransform {
   height: number;
   rotation: number;
   zIndex: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  grayscale?: boolean;
+  opacity?: number;
+  locked?: boolean;
+  note?: string;
 }
 
 export interface ReferenceBoardChanges {

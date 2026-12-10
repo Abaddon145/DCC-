@@ -10,7 +10,7 @@ use std::{
 use url::Url;
 use uuid::Uuid;
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 43;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 44;
 pub(crate) const FUTURE_SCHEMA_ERROR: &str = "此素材库由更新版本创建，请使用更新版本打开";
 
 pub(crate) fn schema_version(connection: &Connection) -> Result<u32, String> {
@@ -118,7 +118,63 @@ pub fn open_database(path: &Path) -> Result<Connection, String> {
     crate::asset::migrate(&connection)?;
     crate::learning::migrate(&connection)?;
     migrate_to_v43(&connection)?;
+    migrate_to_v44(&connection)?;
     Ok(connection)
+}
+
+fn has_column(tx: &Connection, table: &str, column: &str) -> Result<bool, String> {
+    let mut stmt = tx
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| e.to_string())?;
+    let cols = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(cols.iter().any(|c| c == column))
+}
+
+fn migrate_to_v44(connection: &Connection) -> Result<(), String> {
+    if schema_version(connection)? >= 44 {
+        return Ok(());
+    }
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|e| e.to_string())?;
+    if !has_column(&tx, "asset_embeddings", "vector_blob")? {
+        tx.execute(
+            "ALTER TABLE asset_embeddings ADD COLUMN vector_blob BLOB",
+            [],
+        )
+        .map_err(|e| format!("升级 asset_embeddings 至 v44 失败：{e}"))?;
+    }
+    for (col, ddl) in [
+        ("flip_x", "INTEGER NOT NULL DEFAULT 0"),
+        ("flip_y", "INTEGER NOT NULL DEFAULT 0"),
+        ("grayscale", "INTEGER NOT NULL DEFAULT 0"),
+        ("opacity", "REAL NOT NULL DEFAULT 1.0"),
+        ("locked", "INTEGER NOT NULL DEFAULT 0"),
+        ("note", "TEXT NOT NULL DEFAULT ''"),
+    ] {
+        if !has_column(&tx, "reference_board_items", col)? {
+            tx.execute(
+                &format!("ALTER TABLE reference_board_items ADD COLUMN {col} {ddl}"),
+                [],
+            )
+            .map_err(|e| format!("升级 reference_board_items.{col} 至 v44 失败：{e}"))?;
+        }
+    }
+    tx.execute(
+        "CREATE INDEX IF NOT EXISTS idx_asset_embeddings_model ON asset_embeddings(model, updated_at DESC)",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "UPDATE schema_meta SET value='44' WHERE key='schema_version'",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
 fn migrate_to_v43(connection: &Connection) -> Result<(), String> {
@@ -3635,7 +3691,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(version, "43");
+        assert_eq!(version, "44");
         assert_eq!(fab_listing_id, "06003f78-9a59-4fb8-abbc-14dc276f0b4a");
         assert_eq!(link_status, "unknown");
         assert_eq!(localized, "旧素材");

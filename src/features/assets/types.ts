@@ -16,3 +16,5 @@ export interface ScanRow {id:string;path:string;relativePath:string;kind:string|
 export interface ScanSummary {total:number;importable:number;duplicate:number;unsupported:number;failed:number;cancelled:boolean}
 export interface ImportRow {scanRowId:string|null;path:string;status:string;message:string;assetId:string|null;duplicateAssetId:string|null}
 export interface ImportReport {imported:number;skipped:number;failed:number;cancelled:boolean;rows:ImportRow[]}
+export interface SemanticSearchStatus {configured:boolean;model:string|null;indexedAssets:number;totalAssets:number}
+export interface EmbeddingIndexReport {model:string;indexed:number;remaining:number;totalAssets:number}

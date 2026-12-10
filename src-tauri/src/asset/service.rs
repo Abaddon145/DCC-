@@ -218,6 +218,71 @@ pub fn active_origin(db: &Connection, core_id: &str) -> Result<CoreOrigin, Strin
     }
     Ok(origin)
 }
+pub(crate) fn set_description_in_tx(
+    tx: &Connection,
+    core_id: &str,
+    locale: &str,
+    description: &str,
+) -> Result<(), String> {
+    if !matches!(locale, "zh-CN" | "en") || description.chars().count() > 16000 {
+        return Err("描述语言或长度无效".into());
+    }
+    let trimmed = description.trim();
+    if trimmed.is_empty() {
+        return Err("可应用的分析描述为空".into());
+    }
+    let origin = active_origin(tx, core_id)?;
+    let now = chrono::Utc::now().to_rfc3339();
+    if origin.kind == "entity" {
+        tx.execute(
+            "UPDATE asset_entities SET description=?1,updated_at=?2 WHERE id=?3",
+            rusqlite::params![trimmed, now, origin.id],
+        )
+        .map_err(|e| e.to_string())?;
+    } else if origin.kind == "media" {
+        tx.execute(
+            "UPDATE media_entries SET description=?1,updated_at=?2 WHERE id=?3",
+            rusqlite::params![trimmed, now, origin.id],
+        )
+        .map_err(|e| e.to_string())?;
+        crate::media_library::reindex(tx, &origin.id)?;
+    } else {
+        let existing_name: String = tx
+            .query_row(
+                "SELECT COALESCE((SELECT NULLIF(name,'') FROM asset_localizations WHERE asset_id=?1 AND locale=?2), (SELECT name FROM assets WHERE id=?1))",
+                rusqlite::params![origin.id, locale],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let existing_license: String = tx
+            .query_row(
+                "SELECT COALESCE((SELECT license FROM asset_localizations WHERE asset_id=?1 AND locale=?2), (SELECT license FROM assets WHERE id=?1))",
+                rusqlite::params![origin.id, locale],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO asset_localizations(asset_id,locale,name,description,license) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(asset_id,locale) DO UPDATE SET description=excluded.description",
+            rusqlite::params![origin.id, locale, existing_name, trimmed, existing_license],
+        )
+        .map_err(|e| e.to_string())?;
+        if locale == "zh-CN" {
+            tx.execute(
+                "UPDATE assets SET description=?1,updated_at=?2 WHERE id=?3",
+                rusqlite::params![trimmed, now, origin.id],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            tx.execute(
+                "UPDATE assets SET updated_at=?1 WHERE id=?2",
+                rusqlite::params![now, origin.id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        crate::db::reindex_asset(tx, &origin.id)?;
+    }
+    Ok(())
+}
 pub fn set_tags(
     db: &mut Connection,
     core_id: &str,
