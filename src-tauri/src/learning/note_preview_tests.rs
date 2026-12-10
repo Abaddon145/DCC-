@@ -180,7 +180,7 @@ fn learning_note_preview_backup_restores_bytes_but_revokes_old_approvals() {
                     |r| r.get::<_, String>(0)
                 )
                 .unwrap(),
-                "44"
+                "45"
             );
             Ok(())
         })

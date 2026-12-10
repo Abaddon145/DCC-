@@ -37,7 +37,9 @@ pub fn import_image_to(
         .and_then(|v| v.to_str())
         .unwrap_or("jpg")
         .to_ascii_lowercase();
-    let allowed = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"];
+    let allowed = [
+        "png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "tga", "hdr", "dds",
+    ];
     if !allowed.contains(&ext.as_str()) {
         return Err(format!("不支持的图片格式：{ext}"));
     }
@@ -59,7 +61,8 @@ pub fn import_image_to(
     }
     crate::media::copy_atomic(source, &original_target)
         .map_err(|e| format!("复制图片失败：{e}"))?;
-    let thumb = image.resize(480, 480, FilterType::Lanczos3);
+    let display = to_display_rgba8(&image);
+    let thumb = image::DynamicImage::ImageRgba8(display).resize(480, 480, FilterType::Lanczos3);
     if let Err(error) = thumb.save_with_format(&thumbnail_target, image::ImageFormat::WebP) {
         let _ = fs::remove_file(&original_target);
         return Err(format!("生成缩略图失败：{error}"));
@@ -72,6 +75,47 @@ pub fn import_image_to(
         pixel_width,
         pixel_height,
     })
+}
+
+pub(crate) fn to_display_rgba8(image: &image::DynamicImage) -> image::RgbaImage {
+    match image {
+        image::DynamicImage::ImageRgb32F(buf) => {
+            let (w, h) = buf.dimensions();
+            let mut out = image::RgbaImage::new(w, h);
+            for (x, y, px) in buf.enumerate_pixels() {
+                let map = |v: f32| {
+                    let c = v.max(0.0);
+                    let mapped = (c / (1.0 + c)).powf(1.0 / 2.2);
+                    (mapped.clamp(0.0, 1.0) * 255.0).round() as u8
+                };
+                out.put_pixel(x, y, image::Rgba([map(px[0]), map(px[1]), map(px[2]), 255]));
+            }
+            out
+        }
+        image::DynamicImage::ImageRgba32F(buf) => {
+            let (w, h) = buf.dimensions();
+            let mut out = image::RgbaImage::new(w, h);
+            for (x, y, px) in buf.enumerate_pixels() {
+                let map = |v: f32| {
+                    let c = v.max(0.0);
+                    let mapped = (c / (1.0 + c)).powf(1.0 / 2.2);
+                    (mapped.clamp(0.0, 1.0) * 255.0).round() as u8
+                };
+                out.put_pixel(
+                    x,
+                    y,
+                    image::Rgba([
+                        map(px[0]),
+                        map(px[1]),
+                        map(px[2]),
+                        (px[3].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    ]),
+                );
+            }
+            out
+        }
+        _ => image.to_rgba8(),
+    }
 }
 
 pub fn import_rgba_to(

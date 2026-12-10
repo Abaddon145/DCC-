@@ -10,7 +10,7 @@ use std::{
 use url::Url;
 use uuid::Uuid;
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 44;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 45;
 pub(crate) const FUTURE_SCHEMA_ERROR: &str = "此素材库由更新版本创建，请使用更新版本打开";
 
 pub(crate) fn schema_version(connection: &Connection) -> Result<u32, String> {
@@ -119,7 +119,57 @@ pub fn open_database(path: &Path) -> Result<Connection, String> {
     crate::learning::migrate(&connection)?;
     migrate_to_v43(&connection)?;
     migrate_to_v44(&connection)?;
+    migrate_to_v45(&connection)?;
     Ok(connection)
+}
+
+fn migrate_to_v45(connection: &Connection) -> Result<(), String> {
+    if schema_version(connection)? >= 45 {
+        return Ok(());
+    }
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|e| e.to_string())?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS image_visual_index (
+           entry_id TEXT PRIMARY KEY REFERENCES media_entries(id) ON DELETE CASCADE,
+           phash INTEGER NOT NULL,
+           palette_json TEXT NOT NULL DEFAULT '[]',
+           updated_at TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_image_visual_phash ON image_visual_index(phash);
+         CREATE TABLE IF NOT EXISTS watch_folders (
+           id TEXT PRIMARY KEY,
+           path TEXT NOT NULL UNIQUE,
+           label TEXT NOT NULL,
+           last_scanned_at TEXT,
+           file_count INTEGER NOT NULL DEFAULT 0,
+           missing_count INTEGER NOT NULL DEFAULT 0,
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS watch_folder_files (
+           id TEXT PRIMARY KEY,
+           folder_id TEXT NOT NULL REFERENCES watch_folders(id) ON DELETE CASCADE,
+           relative_path TEXT NOT NULL,
+           full_path TEXT NOT NULL,
+           filename TEXT NOT NULL,
+           extension TEXT NOT NULL,
+           category TEXT NOT NULL,
+           file_size INTEGER NOT NULL DEFAULT 0,
+           modified_at INTEGER NOT NULL DEFAULT 0,
+           available INTEGER NOT NULL DEFAULT 1,
+           UNIQUE(folder_id, relative_path)
+         );
+         CREATE INDEX IF NOT EXISTS idx_watch_files_folder_cat ON watch_folder_files(folder_id, category, available);",
+    )
+    .map_err(|e| format!("升级数据库至 v45 失败：{e}"))?;
+    tx.execute(
+        "UPDATE schema_meta SET value='45' WHERE key='schema_version'",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
 fn has_column(tx: &Connection, table: &str, column: &str) -> Result<bool, String> {
@@ -3691,7 +3741,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(version, "44");
+        assert_eq!(version, "45");
         assert_eq!(fab_listing_id, "06003f78-9a59-4fb8-abbc-14dc276f0b4a");
         assert_eq!(link_status, "unknown");
         assert_eq!(localized, "旧素材");

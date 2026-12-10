@@ -7,6 +7,7 @@ mod bilingual;
 mod browser_capture;
 mod commands;
 mod db;
+mod dcc_bridge;
 mod downloader;
 mod epic;
 mod fab;
@@ -46,6 +47,8 @@ mod tasks;
 mod translation;
 mod translation_service;
 mod upgrade_backup;
+mod visual_index;
+mod watch_folders;
 mod workflow;
 
 use commands::*;
@@ -502,6 +505,18 @@ fn application_builder(
                     epic::list_ue_project_targets,
                     epic::inspect_ue_project,
                     epic::open_fab_in_epic,
+                    dcc_bridge::list_installed_dcc_apps,
+                    dcc_bridge::send_media_to_ue_project,
+                    dcc_bridge::export_blender_bridge_script,
+                    visual_index::index_media_visual_features,
+                    visual_index::find_similar_media_images,
+                    visual_index::search_media_by_color,
+                    watch_folders::list_watch_folders,
+                    watch_folders::add_watch_folder,
+                    watch_folders::remove_watch_folder,
+                    watch_folders::scan_watch_folder,
+                    watch_folders::relink_watch_folder,
+                    watch_folders::list_watch_folder_files,
                     fab_account::fab_account_status,
                     fab_account::begin_fab_login,
                     fab_account::logout_fab_account,

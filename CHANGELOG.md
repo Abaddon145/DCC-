@@ -2,6 +2,20 @@
 
 以下按发布顺序记录测试版本；详细边界保留在各版本说明中，未完成 Windows 实机验收的能力不视为正式发布。
 
+## v0.26.0 DCC Ecosystem & Bridge
+
+### 新增
+
+- 扩展专业 CG 贴图格式原生解码与缩略图支持：无需新增第三方依赖即原生支持 `.tga`、`.hdr`（HDRI 32-bit 浮点图内置 Reinhard 色调映射转 sRGB WebP 缩略图）与 `.dds` 贴图，同时更新媒体库、资产扫描器及图片库导入过滤器。
+- 实现 PBR 贴图组自动识别与 Three.js 实时材质球预览：自动按 Quixel / PolyHaven / Substance / UE 命名规范将同组 Albedo / Normal / Roughness / Metallic / AO / Height / Emissive 贴图聚合为 PBR 材质组，支持球体/立方体/平面切换、1x–8x UV 平铺、粗糙度/金属度/置换强度调节与自动旋转。
+- 落地离线配色提取与感知哈希（dHash）以图搜图：数据库增量升级至 schema v45，新增 `image_visual_index` 表；支持纯本地批量提取图片 5 色主色板与 64-bit dHash，在图片库中提供按目标色（Redmean 感知色差）搜图，在图片详情面板提供「查找近似图 (pHash)」功能。
+- 实现零拷贝外部监控目录索引模式：schema v45 新增 `watch_folders` 与 `watch_folder_files` 表，支持递归索引外部硬盘/NAS/工程目录中的 CG 贴图（含 TGA/HDR/EXR/DDS/PSD）、3D 模型（含 BLEND/USD/USDZ/ABC/UASSET）与音视频，不复制原文件；内置缺失文件检测、目录重定位与按需导入素材库。
+- 实现 Unreal Engine 与 Blender 联动桥接：自动检测本机已安装的 UE 引擎与 Blender，支持一键将选中媒体安全复制至目标 `.uproject` 的 `Content/<子目录>` 并生成 UE Editor Python (`unreal.AssetToolsHelpers`) 导入脚本，以及生成或直接启动 Blender 运行 `bpy` 资产导入脚本；命令面板新增「零拷贝外部监控目录」与「UE / Blender 联动桥接」快捷入口。
+
+### 变更
+
+- 同步已购 Fab 与单条 Fab 解析保留 Blender、FBX、glTF 等非 UE DCC 格式与工具标签，不再在入库阶段过滤非 UE 格式；数据库 schema 44→45 仍受升级前自动安全快照保护。交付范围与验证项见 [交付说明](docs/v0.26-dcc-ecosystem-bridge.md)。
+
 ## v0.25.0 AI Multi-Model & Creative Tools
 
 ### 新增

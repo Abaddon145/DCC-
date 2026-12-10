@@ -2,7 +2,15 @@
 
 面向 Unreal Engine 与其他 DCC 资产的本地 Windows 素材管理器。普通素材保留百度网盘/Fab 链接，独立媒体库托管本地预览；统一管理分类、检索、项目、知识和创作资料。
 
-## v0.25.0 AI Multi-Model & Creative Tools：多模型 AI 与专业创作工具升级
+## v0.26.0 DCC Ecosystem & Bridge：DCC 专业格式、PBR 材质球、离线以图搜图与引擎桥接
+
+- **专业 CG 格式与 Fab 多格式保留**：原生支持 `.tga`、`.hdr`（内置 Reinhard HDRI 色调映射）与 `.dds` 贴图解码及缩略图生成；Fab 解析与已购库同步完整保留 Blender、FBX、glTF 等非 UE DCC 工具与格式信息。
+- **PBR 贴图组识别与实时材质球预览**：自动识别图片库中的 PBR 贴图组（Albedo / Normal / Roughness / Metallic / AO / Height / Emissive），按需加载 Three.js 实时材质球视口，支持球体/立方体/平面切换、UV 平铺与材质参数实时微调。
+- **离线配色检索与感知哈希以图搜图**：schema 44→45 新增本地视觉特征表，纯离线提取 5 色主色板与 64-bit dHash，支持图片库按色搜图及图片详情一键查找结构近似图。
+- **零拷贝外部监控目录**：支持挂载外部硬盘/NAS/工程文件夹并递归索引 CG 贴图（含 EXR/PSD）、3D 模型与音视频，不复制原件，支持缺失文件检测与目录重定位。
+- **Unreal Engine & Blender 联动桥接**：自动检测本机 UE 与 Blender，支持一键安全复制资产到 `.uproject` 工程 `Content` 并生成 UE Python 导入脚本，或一键启动 Blender 运行 `bpy` 自动载入脚本。交付与验证详情见 [v0.26 交付说明](docs/v0.26-dcc-ecosystem-bridge.md)。
+
+## AI Multi-Model & Creative Tools：多模型 AI 与专业创作工具升级（v0.25 保留）
 
 - **多模型 OpenAI 兼容路由与视觉分析**：支持 DeepSeek、OpenAI、Gemini、硅基流动及本机 Ollama 免密端点，可分别配置文本、视觉、向量模型及独立视觉凭据；AI 素材分析新增“全选标签”和“一键应用描述到资产”。
 - **二进制向量存储与混合语义检索**：schema 43→44 新增二进制 `BLOB` 向量存储与模型索引，支持在“全部资产”中一键构建资产向量索引并开启关键词 + 语义 RRF 混合检索；离线检索同步覆盖 Prompt 正文与模型参数。

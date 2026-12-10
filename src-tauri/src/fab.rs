@@ -238,17 +238,20 @@ fn metadata_from_listing(value: &Value, canonical_url: &str) -> Result<FabMetada
 
     let mut dcc_tools = Vec::new();
     let mut formats = Vec::new();
-    let mut ignored_formats = Vec::new();
+    let mut extra_formats = Vec::new();
     if let Some(items) = value.get("assetFormats").and_then(Value::as_array) {
         for item in items {
-            if !is_unreal_format(item) {
+            let is_ue = is_unreal_format(item);
+            if !is_ue {
                 let code = string_at(item, "/assetFormatType/code");
-                ignored_formats.push(if code.is_empty() {
+                extra_formats.push(if code.is_empty() {
                     "未标识".into()
                 } else {
-                    code
+                    code.clone()
                 });
-                continue;
+                if !code.is_empty() {
+                    formats.push(code);
+                }
             }
             if let Some(format_type) = item.get("assetFormatType") {
                 push_string(format_type.get("name"), &mut dcc_tools);
@@ -278,10 +281,10 @@ fn metadata_from_listing(value: &Value, canonical_url: &str) -> Result<FabMetada
         license: license_name(value),
         preview_images: Vec::new(),
         image_warning: None,
-        format_warning: (!ignored_formats.is_empty()).then(|| {
+        format_warning: (!extra_formats.is_empty()).then(|| {
             format!(
-                "该商品还包含非 UE 格式，已忽略：{}",
-                unique(ignored_formats).join("、")
+                "该商品还包含非 UE 格式（已同时记录）：{}",
+                unique(extra_formats).join("、")
             )
         }),
     })
@@ -673,7 +676,7 @@ mod tests {
     }
 
     #[test]
-    fn fab_mixed_formats_only_adopts_unreal_information() {
+    fn fab_mixed_formats_preserves_multi_dcc_information() {
         let listing = serde_json::json!({
             "title": "Mixed pack", "assetFormats": [
                 {"assetFormatType": {"code": "blender", "name": "Blender", "extensions": ["blend"]}},
@@ -686,8 +689,11 @@ mod tests {
             "https://www.fab.com/listings/06003f78-9a59-4fb8-abbc-14dc276f0b4a",
         )
         .unwrap();
-        assert_eq!(metadata.dcc_tools, vec!["Unreal Engine"]);
-        assert_eq!(metadata.formats, vec!["uasset", "uproject"]);
+        assert_eq!(metadata.dcc_tools, vec!["Blender", "Unreal Engine", "FBX"]);
+        assert_eq!(
+            metadata.formats,
+            vec!["blender", "blend", "uasset", "uproject", "fbx"]
+        );
         assert!(metadata.versions.is_empty()); // Versions come only from the UE detail endpoint.
     }
 
@@ -703,8 +709,9 @@ mod tests {
         let metadata = serde_json::to_value(metadata_from_listing(&listing, url).unwrap()).unwrap();
         assert_eq!(
             metadata["formatWarning"],
-            "该商品还包含非 UE 格式，已忽略：blender、fbx"
+            "该商品还包含非 UE 格式（已同时记录）：blender、fbx"
         );
+        assert_eq!(metadata["formats"], serde_json::json!(["blender", "fbx"]));
         let pure = serde_json::json!({"title": "UE", "assetFormats": [{"assetFormatType": {"code": "unreal-engine"}}]});
         assert!(
             serde_json::to_value(metadata_from_listing(&pure, url).unwrap()).unwrap()

@@ -560,3 +560,63 @@ export interface UeProjectTarget {
   available: boolean; warnings: string[];
 }
 export interface EpicOpenResult { listingId: string; url: string; requested: boolean; message: string }
+
+export interface VisualIndexReport {
+  indexed: number;
+  totalImages: number;
+  indexedTotal: number;
+}
+export interface SimilarImageMatch {
+  entryId: string;
+  name: string;
+  thumbnailFileId: string | null;
+  distance: number;
+  similarity: number;
+  palette: string[];
+}
+export interface ColorImageMatch {
+  entryId: string;
+  name: string;
+  thumbnailFileId: string | null;
+  matchedHex: string;
+  distance: number;
+  palette: string[];
+}
+export interface WatchFolder {
+  id: string;
+  path: string;
+  label: string;
+  available: boolean;
+  lastScannedAt: string | null;
+  fileCount: number;
+  missingCount: number;
+}
+export interface WatchFolderFile {
+  id: string;
+  folderId: string;
+  relativePath: string;
+  fullPath: string;
+  filename: string;
+  extension: string;
+  category: string;
+  fileSize: number;
+  modifiedAt: number;
+  available: boolean;
+}
+export interface WatchFolderScanReport {
+  folderId: string;
+  indexed: number;
+  missing: number;
+  total: number;
+}
+export interface InstalledDccApp {
+  kind: string;
+  name: string;
+  executable: string;
+}
+export interface BridgeTransferResult {
+  target: string;
+  copiedFiles: string[];
+  scriptPath: string | null;
+  message: string;
+}

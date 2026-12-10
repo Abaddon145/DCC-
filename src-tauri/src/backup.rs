@@ -850,7 +850,7 @@ mod tests {
                     |r| r.get::<_, String>(0)
                 )
                 .unwrap(),
-            "44"
+            "45"
         );
         assert_eq!(
             restored

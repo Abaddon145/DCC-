@@ -10,7 +10,7 @@ use walkdir::WalkDir;
 
 pub fn kind(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "png" | "jpg" | "jpeg" | "webp" => Some("image"),
+        "png" | "jpg" | "jpeg" | "webp" | "tga" | "hdr" | "dds" | "tif" | "tiff" => Some("image"),
         "mp4" | "mov" | "mkv" | "webm" => Some("video"),
         "mp3" | "wav" | "flac" => Some("audio"),
         _ => None,

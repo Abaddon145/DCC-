@@ -162,7 +162,9 @@ pub fn report_model_thumbnail_failure(
     Ok(())
 }
 
-const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff"];
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "tga", "hdr", "dds",
+];
 
 fn now() -> String {
     Utc::now().to_rfc3339()
@@ -184,7 +186,7 @@ fn validate_kind_path(kind: &MediaKind, path: &Path) -> Result<(String, String),
         .to_ascii_lowercase();
     if *kind == MediaKind::Image {
         if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-            return Err("图片库仅支持 JPG、PNG、WebP、GIF、BMP 和 TIFF".into());
+            return Err("图片库仅支持 JPG、PNG、WebP、GIF、BMP、TIFF、TGA、HDR 和 DDS".into());
         }
         let mime = match ext.as_str() {
             "jpg" | "jpeg" => "image/jpeg",
@@ -192,6 +194,9 @@ fn validate_kind_path(kind: &MediaKind, path: &Path) -> Result<(String, String),
             "webp" => "image/webp",
             "gif" => "image/gif",
             "bmp" => "image/bmp",
+            "tga" => "image/x-tga",
+            "hdr" => "image/vnd.radiance",
+            "dds" => "image/vnd.ms-dds",
             _ => "image/tiff",
         };
         return Ok((ext, mime.into()));
@@ -1458,6 +1463,9 @@ fn mime_for(name: &str) -> &'static str {
         "gif" => "image/gif",
         "bmp" => "image/bmp",
         "tif" | "tiff" => "image/tiff",
+        "tga" => "image/x-tga",
+        "hdr" => "image/vnd.radiance",
+        "dds" => "image/vnd.ms-dds",
         "mp4" => "video/mp4",
         "webm" => "video/webm",
         "mov" => "video/quicktime",

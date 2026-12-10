@@ -59,6 +59,7 @@ const AssetEditor = lazy(() => import("./components/AssetEditor").then(m => ({ d
 const ImportDialog = lazy(() => import("./components/ImportDialog").then(m => ({ default: m.ImportDialog })));
 const FabLibraryDialog = lazy(() => import("./components/FabLibraryDialog").then(m => ({ default: m.FabLibraryDialog })));
 const StorageSettings = lazy(() => import("./components/StorageSettings").then(m => ({ default: m.StorageSettings })));
+const DccEcosystemModal = lazy(() => import("./components/DccEcosystemModal").then(m => ({ default: m.DccEcosystemModal })));
 
 const emptyMeta: LibraryMeta = { categories: [], filters: { tags: [], dccTools: [], versions: [], formats: [], licenses: [] }, totalAssets: 0 };
 const initialRequest: SearchRequest = {
@@ -70,6 +71,7 @@ interface Toast { id: number; message: string; error: boolean; kind?: "move" | "
 
 export default function App() {
   const [aiLaunch, setAiLaunch] = useState<AiLaunch | undefined>();
+  const [dccEcosystemTab, setDccEcosystemTab] = useState<"watch" | "bridge" | null>(null);
   const [meta, setMeta] = useState<LibraryMeta>(emptyMeta);
   const [request, setRequest] = useState<SearchRequest>(initialRequest);
   const [queryInput, setQueryInput] = useState("");
@@ -785,6 +787,8 @@ export default function App() {
       { id: "quick", label: "快速录入", detail: importTask("quick").summary, shortcut: personalization.global.shortcuts.quickAdd, run: () => setShowQuickAdd(true) },
       { id: "import", label: "批量导入", detail: importTask("table").summary, run: () => setShowImport(true) },
       { id: "fabLibrary", label: "同步已购 Fab", detail: importTask("fabLibrary").summary, run: () => setShowFabLibrary(true) },
+      { id: "watchFolders", label: "零拷贝外部监控目录", detail: "索引本地/NAS CG 贴图与模型目录，不复制原文件", run: () => setDccEcosystemTab("watch") },
+      { id: "dccBridge", label: "UE / Blender 联动桥接", detail: "检测本机 UE 与 Blender 并生成导入脚本", run: () => setDccEcosystemTab("bridge") },
       { id: "settings", label: "打开设置中心", shortcut: personalization.global.shortcuts.settings, run: () => setShowSettings(true) },
       { id: "backup", label: "导出素材库备份", run: () => void exportBackup() },
     ];
@@ -888,6 +892,7 @@ export default function App() {
       {showFabLibrary && <FabLibraryDialog expectedLibraryId={activeLibraryId || undefined} onClose={() => setShowFabLibrary(false)} onImported={() => { void refreshAll(); if (view === "health") void refreshHealth(); }} notify={notify} />}
       {showLearningImport&&activeLibraryId&&<LearningImportPanel libraryId={activeLibraryId} onClose={()=>setShowLearningImport(false)}/>}
       {showSettings && <StorageSettings initialTab={settingsTab} onClose={() => {setShowSettings(false);setSettingsTab("appearance");}} onLibraryChanged={libraryChanged} notify={notify} libraryLocked={Boolean(detachedBoardId)} onPersonalizationChanged={personalizationChanged} />}
+      {dccEcosystemTab && <DccEcosystemModal initialTab={dccEcosystemTab} onClose={() => setDccEcosystemTab(null)} onNotice={msg => notify(msg)} />}
     </Suspense>
     {batchCost && <TranslationCostDialog estimate={batchCost.estimate} loading={batchCost.loading} error={batchCost.error} onCancel={cancelBatchCost} onRetry={() => void estimateSelected(batchCost.ids, batchCost.libraryId, batchCost.epoch)} onConfirm={async () => {
       if (batchCost.epoch !== librarySaveEpoch.current || batchCost.libraryId !== activeLibraryId || !batchCost.estimate || batchCost.loading || batchCost.error || batchCost.estimate.wouldExceed) return;
