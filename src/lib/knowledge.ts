@@ -75,6 +75,7 @@ export const noteTemplates = {
   cgWorkflow: { name: "CG 制作流程", headings: ["创作目标与参考", "构图与白盒", "模型与拓扑", "材质与灯光", "渲染与合成", "交付与检查"] },
   troubleshooting: { name: "报错排查", headings: ["问题现象", "环境与版本", "复现步骤", "原因分析", "解决方案", "验证结果"] },
   retrospective: { name: "项目复盘", headings: ["目标与结果", "制作过程", "做得好的地方", "问题与改进", "可复用经验"] },
+  ueMaterial: { name: "UE 蓝图与材质拆解", headings: ["核心效果与目标", "节点架构与参数", "性能与 DrawCall 评估", "复用与扩展思路"] },
   journal: { name: "每日学习", headings: ["今日目标", "学习记录", "实践成果", "待解决问题", "明日计划"] },
 };
 export type NoteTemplate = keyof typeof noteTemplates;

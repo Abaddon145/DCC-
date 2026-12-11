@@ -29,8 +29,9 @@ describe("knowledge workspace", () => {
     try {await expect(withKnowledgeBarrier(mutation)).rejects.toThrow("保存失败");expect(mutation).not.toHaveBeenCalled();expect(knowledgeChangesPaused()).toBe(false);}finally{remove();}
   });
   it("provides learning and CG templates plus a blank document", () => {
-    expect(Object.keys(noteTemplates)).toHaveLength(7);
+    expect(Object.keys(noteTemplates)).toHaveLength(8);
     expect(templateDocument("tutorial").content?.[0].type).toBe("heading");
+    expect(templateDocument("ueMaterial").content?.[0].type).toBe("heading");
     expect(templateDocument("blank").content).toEqual([{ type: "paragraph" }]);
   });
   it("serializes saves and carries the latest revision into later edits", async () => {
