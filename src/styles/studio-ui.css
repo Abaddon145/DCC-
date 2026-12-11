@@ -153,7 +153,89 @@
   color: var(--text-primary);
   border-color: var(--border-light);
 }
-.workspace-history button:disabled { opacity: 0.32; cursor: not-allowed; }
+.workspace-history button:disabled { opacity: 0.48; cursor: not-allowed; }
+
+/* Ensure main-content views never push .studio-statusbar off-screen */
+.main-content { overflow: hidden; }
+.main-content > *:not(.studio-statusbar) { flex: 1 1 0%; min-height: 0; }
+
+/* Studio styling for AssetScope bar (always styled even before lazy AssetBrowser loads) */
+.core-scope-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+}
+.core-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  flex-shrink: 0;
+}
+.core-scope button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
+}
+.core-scope button:hover {
+  background: rgba(255, 255, 255, 0.065);
+  border-color: var(--border-light);
+  color: var(--text-primary);
+}
+.core-scope button[aria-pressed="true"] {
+  background: var(--accent-bg);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent-bright);
+  box-shadow: var(--hairline-top);
+}
+.core-scope button > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.core-scope button small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.core-scope button[aria-pressed="true"] small {
+  color: var(--text-secondary);
+}
+.core-scope em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 99px;
+  color: #161007;
+  background: var(--accent);
+}
+.core-scope-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+}
 
 .nav-section {
   flex: 1;
