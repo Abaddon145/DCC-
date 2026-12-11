@@ -1,6 +1,7 @@
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {listen} from "@tauri-apps/api/event";
-import {ArrowLeft,Keyboard,Captions,ListVideo,NotebookPen,Sparkles} from "lucide-react";
+import {getCurrentWindow} from "@tauri-apps/api/window";
+import {ArrowLeft,Bot,Keyboard,Captions,ListVideo,NotebookPen,Pin,SkipForward,Sparkles} from "lucide-react";
 import {WorkspacePanel} from "../../components/WorkspacePanel";
 import {api} from "../../lib/api";
 import {normalizePanel,persistPanels,setLayoutPanel,togglePanelFocus,type PanelLayout} from "../../lib/workspacePanels";
@@ -18,7 +19,8 @@ import {TranscriptPanel} from "./TranscriptPanel";
 import {LearningSeries} from "./LearningSeries";
 import {QuickCourseAnalysis} from "./QuickCourseAnalysis";
 import {StudyNotesPanel} from "./StudyNotesPanel";
-import {loadStudyNotes,saveStudyNotes,type StudyNoteItem} from "./learningStudioUtils";
+import {CourseAiTutorPanel} from "./CourseAiTutorPanel";
+import {loadCustomChapters,loadStudyNotes,saveCustomChapters,saveStudyNotes,type CustomChapterItem,type StudyNoteItem} from "./learningStudioUtils";
 import {learningTime} from "./LearningControls";
 import {ExcerptComposer} from "./ExcerptComposer";
 import type {ExcerptReceipt,ExcerptSelection,TranscriptCue,PlaybackAction,PlaybackSnapshot,ScopedPlaybackEvent,NativePointerEvent} from "./types";
@@ -30,7 +32,7 @@ const initialPanels=():PanelLayout=>({left:{mode:"closed",width:300,tab:"series"
 function restoredPanels(raw:unknown):PanelLayout {
   const value=(raw&&typeof raw==="object"?raw:{}) as Record<string,unknown>;
   const fallback=initialPanels();
-  const panels={left:normalizePanel(value.left,fallback.left,seriesLimits,["series"]),right:normalizePanel(value.right,fallback.right,detailLimits,["transcript","analysis","notes"]),focusSnapshot:null};
+  const panels={left:normalizePanel(value.left,fallback.left,seriesLimits,["series"]),right:normalizePanel(value.right,fallback.right,detailLimits,["transcript","analysis","notes","tutor"]),focusSnapshot:null};
   return {...persistPanels(panels),focusSnapshot:null};
 }
 export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,initialPositionMs,sourceFingerprint,backLabel,onBack,onOpenReceipt,notify}:LearningWorkspaceProps){
@@ -67,12 +69,25 @@ export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,
   useEffect(()=>{if(!panelReady)return;const timer=window.setTimeout(()=>savePanels(panels),500);return()=>window.clearTimeout(timer);},[panels,panelReady,savePanels]);
   useEffect(()=>()=>{savePanels(panelRef.current);panelScope.current=null;},[savePanels]);
   const [completed,setCompleted]=useState(false);
+  const [alwaysOnTop,setAlwaysOnTop]=useState(false);
+  const [autoPlayNext,setAutoPlayNext]=useState(true);
+  const [autoNextCountdown,setAutoNextCountdown]=useState<number|null>(null);
+  const [loadedCues,setLoadedCues]=useState<TranscriptCue[]>([]);
   const [chapters,setChapters]=useState<{startMs:number;title:string}[]>([]);
+  const [customChapters,setCustomChapters]=useState<CustomChapterItem[]>(()=>loadCustomChapters(libraryId,initialCourseId));
   const [studyNotes,setStudyNotes]=useState<StudyNoteItem[]>(()=>loadStudyNotes(libraryId,initialCourseId));
-  useEffect(()=>{setChapters([]);setStudyNotes(loadStudyNotes(libraryId,courseId));},[libraryId,courseId]);
-  const addStudyNote=useCallback((text:string,kind:"note"|"bookmark",timeMs:number)=>{
+  const autoCompletedRef=useRef<string>("");
+  useEffect(()=>{setChapters([]);setLoadedCues([]);setAutoNextCountdown(null);setCustomChapters(loadCustomChapters(libraryId,courseId));setStudyNotes(loadStudyNotes(libraryId,courseId));},[libraryId,courseId]);
+  const addStudyNote=useCallback((text:string,kind:"note"|"bookmark",timeMs:number,extra?:{tag?:StudyNoteItem["tag"];frameDataUrl?:string|null})=>{
     setStudyNotes(prev=>{
-      const next=[...prev,{id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,timeMs,kind,text,createdAt:Date.now()}];
+      const next=[...prev,{id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,timeMs,kind,text,createdAt:Date.now(),tag:extra?.tag||(kind==="bookmark"?"bookmark":"point"),frameDataUrl:extra?.frameDataUrl??null}];
+      saveStudyNotes(libraryId,courseId,next);
+      return next;
+    });
+  },[libraryId,courseId]);
+  const updateStudyNote=useCallback((id:string,patch:Partial<Pick<StudyNoteItem,"text"|"tag">>)=>{
+    setStudyNotes(prev=>{
+      const next=prev.map(item=>item.id===id?{...item,...patch}:item);
       saveStudyNotes(libraryId,courseId,next);
       return next;
     });
@@ -84,6 +99,32 @@ export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,
       return next;
     });
   },[libraryId,courseId]);
+  const addCustomChapter=useCallback((titleText:string,startMs:number)=>{
+    setCustomChapters(prev=>{
+      const next=[...prev,{id:`ch-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,startMs,title:titleText}];
+      saveCustomChapters(libraryId,courseId,next);
+      return next;
+    });
+  },[libraryId,courseId]);
+  const deleteCustomChapter=useCallback((id:string)=>{
+    setCustomChapters(prev=>{
+      const next=prev.filter(item=>item.id!==id);
+      saveCustomChapters(libraryId,courseId,next);
+      return next;
+    });
+  },[libraryId,courseId]);
+  const mergedChapters=useMemo(()=>[...chapters,...customChapters.map(c=>({startMs:c.startMs,title:c.title}))].sort((a,b)=>a.startMs-b.startMs),[chapters,customChapters]);
+  const toggleAlwaysOnTop=useCallback(async()=>{
+    const next=!alwaysOnTop;
+    try{
+      await getCurrentWindow().setAlwaysOnTop(next);
+      setAlwaysOnTop(next);
+      notify(next?"已开启置顶小窗，可悬浮在 UE / Blender 旁对照学习":"已取消窗口置顶");
+    }catch{
+      setAlwaysOnTop(next);
+    }
+  },[alwaysOnTop,notify]);
+  useEffect(()=>()=>{try{void getCurrentWindow().setAlwaysOnTop(false).catch(()=>{});}catch{}},[]);
   const dropQuickBookmark=useCallback(()=>{
     const pos=Math.max(0,Math.floor(current.current?.positionMs??0));
     addStudyNote(`关键节点 @ ${learningTime(pos)}`,"bookmark",pos);
@@ -233,24 +274,48 @@ export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,
     return()=>{window.removeEventListener("keydown",key,true);window.removeEventListener("pointerdown",outside,true);};
   },[help]);
   useEffect(()=>{if(snapshot?.ready&&!hasLearningOverlay()&&document.activeElement===document.body)root.current?.focus();},[snapshot?.ready]);
+  // Auto-mark course completed at >= 95% playback progress
+  useEffect(()=>{
+    if(!snapshot?.ready||completed||!snapshot.durationMs||snapshot.durationMs<10000)return;
+    const key=`${libraryId}:${courseId}`;
+    if(autoCompletedRef.current===key)return;
+    if(snapshot.positionMs/snapshot.durationMs>=0.95){
+      autoCompletedRef.current=key;
+      control({type:"completed",completed:true});
+      notify("播放进度已达 95%，自动标记为已完成");
+    }
+  },[snapshot?.ready,snapshot?.positionMs,snapshot?.durationMs,completed,libraryId,courseId,control,notify]);
+  // Auto-play next course countdown when playback ends
+  useEffect(()=>{
+    if(!snapshot?.ended||!autoPlayNext){setAutoNextCountdown(null);return;}
+    setAutoNextCountdown(3);
+  },[snapshot?.ended,autoPlayNext]);
+  useEffect(()=>{
+    if(autoNextCountdown===null)return;
+    if(autoNextCountdown<=0){setAutoNextCountdown(null);void adjacent(1);return;}
+    const timer=window.setTimeout(()=>setAutoNextCountdown(v=>v!==null?v-1:null),1000);
+    return()=>window.clearTimeout(timer);
+  },[autoNextCountdown]);
   const failure=error||snapshot?.error||snapshot?.saveError;
   return <section ref={root} tabIndex={-1} className="learning-workspace" role="region" aria-label="学习播放器">
-    <header className="learning-header"><button className="secondary-button" disabled={leaving} onClick={()=>void back()}><ArrowLeft size={16}/>{backLabel||(projectId?"返回项目":"返回视频详情")}</button><div><span className="eyebrow">LEARNING WORKSPACE</span><h1>{title}</h1></div><button ref={helpButton} className="secondary-button" onClick={()=>setHelp(value=>!value)} aria-expanded={help}><Keyboard size={16}/>快捷键</button></header>
+    <header className="learning-header"><button className="secondary-button" disabled={leaving} onClick={()=>void back()}><ArrowLeft size={16}/>{backLabel||(projectId?"返回项目":"返回视频详情")}</button><div><span className="eyebrow">LEARNING WORKSPACE</span><h1>{title}</h1></div><div style={{display:"inline-flex",gap:6}}><button type="button" className={`secondary-button ${alwaysOnTop?"active":""}`} aria-pressed={alwaysOnTop} title="窗口置顶，方便悬浮在 UE / Blender 旁对照学习" onClick={()=>void toggleAlwaysOnTop()}><Pin size={15}/>{alwaysOnTop?"已置顶":"置顶对照"}</button><button ref={helpButton} className="secondary-button" onClick={()=>setHelp(value=>!value)} aria-expanded={help}><Keyboard size={16}/>快捷键</button></div></header>
     {failure&&<div className="learning-error" role="alert"><span>{failure}</span><button className="secondary-button" disabled={leaving} onClick={()=>{setError("");setRetry(value=>value+1);}}>重试播放</button></div>}
+    {autoNextCountdown!==null&&<div className="learning-autonext-banner" role="status"><span>本课已播完，{autoNextCountdown} 秒后自动连播下一课…</span><div style={{display:"inline-flex",gap:6}}><button type="button" className="primary-button" style={{height:26,fontSize:12}} onClick={()=>{setAutoNextCountdown(null);void adjacent(1);}}>立即下一课</button><button type="button" className="secondary-button" style={{height:26,fontSize:12}} onClick={()=>setAutoNextCountdown(null)}>取消</button></div></div>}
     {!snapshot&&!failure&&<LoadFeedback label="正在启动原生播放器…" skeleton/>}
     {panelError&&<div className="learning-error" role="alert"><span>{panelError}</span><button className="secondary-button" onClick={()=>setPanelRead(value=>value+1)}>重新读取布局</button></div>}
     <div className="learning-workspace-actions"><button className="secondary-button" aria-pressed={!!panels.focusSnapshot} onClick={()=>changePanels(togglePanelFocus)}>{panels.focusSnapshot?"恢复面板布局":"专注学习"}</button>
-    <button className="secondary-button" disabled={!snapshot?.ready||leaving} aria-pressed={completed} onClick={()=>control({type:"completed",completed:!completed})}>{completed?"已完成 · 恢复学习":"标记课程完成"}</button><button className="secondary-button" disabled={leaving} onClick={createExcerpt}>创建学习摘录</button></div>
+    <button className="secondary-button" disabled={!snapshot?.ready||leaving} aria-pressed={completed} onClick={()=>control({type:"completed",completed:!completed})}>{completed?"已完成 · 恢复学习":"标记课程完成"}</button><button className={`secondary-button ${autoPlayNext?"active":""}`} aria-pressed={autoPlayNext} onClick={()=>setAutoPlayNext(v=>!v)}><SkipForward size={14}/>{autoPlayNext?"自动连播：开":"自动连播：关"}</button><button className="secondary-button" disabled={leaving} onClick={createExcerpt}>创建学习摘录</button></div>
     <div className="learning-stage-row">
       <WorkspacePanel label="课程导航" side="left" state={panels.left} limits={seriesLimits} onChange={next=>changePanels(value=>setLayoutPanel(value,"left",next))} tabs={[{id:"series",label:"课程系列",icon:<ListVideo size={18}/>,content:<LearningSeries libraryId={libraryId} courseId={courseId} onOrderChange={ids=>{seriesOrder.current=ids;}} onOpen={async id=>{if(busy.current)return;const ticket=adjacentGate.begin();await flushWorkspaceEdits();if(adjacentGate.isCurrent(ticket))setCourseId(id);}}/>}]}/>
       <div className="learning-video-stage">{snapshot&&<NativeLearningSurface snapshot={snapshot} hidden={!!menu||help} onBlockedChange={setBlocked} onPointer={pointer} onError={setError}/>} {snapshot&&!snapshot.ready&&!failure&&<LoadFeedback label="正在校验视频并等待首帧…"/>}</div>
       <WorkspacePanel label="学习资料" side="right" state={panels.right} limits={detailLimits} onChange={next=>changePanels(value=>setLayoutPanel(value,"right",next))} tabs={[
-        {id:"transcript",label:"课程字幕",icon:<Captions size={18}/>,content:<TranscriptPanel libraryId={libraryId} courseId={courseId} sessionId={snapshot?.ready?snapshot.sessionId:undefined} currentPositionMs={snapshot?.positionMs} onSeek={positionMs=>control({type:"seek",positionMs})} onSelection={items=>setSelectedCues({courseId,items})}/>},
+        {id:"transcript",label:"课程字幕",icon:<Captions size={18}/>,content:<TranscriptPanel libraryId={libraryId} courseId={courseId} sessionId={snapshot?.ready?snapshot.sessionId:undefined} currentPositionMs={snapshot?.positionMs} onSeek={positionMs=>control({type:"seek",positionMs})} onSelection={items=>setSelectedCues({courseId,items})} onCuesLoaded={setLoadedCues} onQuoteToNote={cue=>{addStudyNote(cue.text.replace(/\r?\n/g," "),"note",cue.startMs,{tag:"point"});notify(`已将 ${learningTime(cue.startMs)} 字幕记入随堂笔记`);}} notify={notify}/>},
         {id:"analysis",label:"课程分析",icon:<Sparkles size={18}/>,content:<QuickCourseAnalysis key={`${libraryId}:${courseId}`} libraryId={libraryId} courseId={courseId} courseTitle={title} durationMs={snapshot?.durationMs} currentPositionMs={snapshot?.positionMs} canSeek={!!snapshot?.ready&&!snapshot.error&&!leaving} onSeek={positionMs=>control({type:"seek",positionMs})} onChaptersReady={setChapters} notify={notify}/>},
-        {id:"notes",label:"随堂笔记",icon:<NotebookPen size={18}/>,content:<StudyNotesPanel libraryId={libraryId} courseId={courseId} courseTitle={title} currentPositionMs={snapshot?.positionMs??0} items={studyNotes} onAdd={addStudyNote} onDelete={deleteStudyNote} onSeek={positionMs=>control({type:"seek",positionMs})} notify={notify}/>},
+        {id:"notes",label:"随堂笔记",icon:<NotebookPen size={18}/>,content:<StudyNotesPanel libraryId={libraryId} courseId={courseId} courseTitle={title} currentPositionMs={snapshot?.positionMs??0} items={studyNotes} onAdd={addStudyNote} onUpdate={updateStudyNote} onDelete={deleteStudyNote} onSeek={positionMs=>control({type:"seek",positionMs})} onAutoPause={()=>{if(current.current?.ready&&!current.current.paused)control({type:"pause",paused:true});}} onAutoResume={()=>{if(current.current?.ready&&current.current.paused)control({type:"pause",paused:false});}} notify={notify}/>},
+        {id:"tutor",label:"AI 助教",icon:<Bot size={18}/>,content:<CourseAiTutorPanel libraryId={libraryId} courseId={courseId} courseTitle={title} currentPositionMs={snapshot?.positionMs??0} cues={loadedCues} aiChapters={chapters} customChapters={customChapters} onAddChapter={addCustomChapter} onDeleteChapter={deleteCustomChapter} onSeek={positionMs=>control({type:"seek",positionMs})} onSaveToNotes={(text,timeMs)=>addStudyNote(text,"note",timeMs,{tag:"point"})} notify={notify}/>},
       ]}/>
     </div>
-    {snapshot&&<LearningControls key={snapshot.sessionId} snapshot={snapshot} disabled={!snapshot.ready||!!snapshot.error||leaving} onAction={control} chapters={chapters} bookmarks={studyNotes.map(n=>({id:n.id,timeMs:n.timeMs,label:n.text}))} onAddBookmark={dropQuickBookmark}/>}
+    {snapshot&&<LearningControls key={snapshot.sessionId} snapshot={snapshot} disabled={!snapshot.ready||!!snapshot.error||leaving} onAction={control} chapters={mergedChapters} bookmarks={studyNotes.map(n=>({id:n.id,timeMs:n.timeMs,label:n.text}))} onAddBookmark={dropQuickBookmark}/>}
     {excerpt&&<ExcerptComposer libraryId={libraryId} courseId={courseId} selection={excerpt} durationMs={snapshot?.durationMs} projectId={projectId} onClose={()=>setExcerpt(null)} onOpen={openExcerptReceipt}/>}
     {help&&<div ref={helpDialog} className="learning-shortcut-help" data-native-overlay role="dialog" aria-modal="true" aria-label="播放器快捷键"><header><h2>播放器快捷键</h2><button className="secondary-button" autoFocus onClick={()=>{setHelp(false);helpButton.current?.focus();}}>关闭</button></header><p>编辑输入、中文输入法和弹窗优先。单击播放/暂停，双击全屏，视频区域滚轮调整音量。</p><dl>{defaultLearningBindings.map(binding=><div key={binding.id}><dt>{learningBindingLabels[binding.id]}</dt><dd><kbd>{binding.shortcut}</kbd></dd></div>)}</dl></div>}
     {menu&&<ContextMenu {...menu} title="播放控制" onClose={()=>setMenu(null)} items={[{label:snapshot?.paused?"播放":"暂停",run:()=>actionRef.current("player.toggle")},{label:"后退 5 秒",run:()=>actionRef.current("player.seek-back")},{label:"前进 5 秒",run:()=>actionRef.current("player.seek-forward")},{label:"切换全屏",run:()=>actionRef.current("player.fullscreen")},{label:"快捷键说明",run:()=>setHelp(true)}]}/>}

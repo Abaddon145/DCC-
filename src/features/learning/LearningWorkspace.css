@@ -92,3 +92,242 @@
 .learning-study-note-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .learning-time-jump { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border-light); background: var(--panel-2); color: var(--accent-bright); font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .learning-study-notes-list li p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); white-space: pre-wrap; }
+
+
+/* ==================== v1.2.0 Learning Studio Pro ==================== */
+.learning-bilingual-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.learning-cue-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.learning-cue-translation {
+  margin: 4px 0 0 !important;
+  color: var(--accent-bright, #e0a145);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.learning-note-tag-row,
+.learning-note-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.learning-note-tag-btn,
+.learning-note-filter-row button {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: var(--panel-2, rgba(255, 255, 255, 0.03));
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.learning-note-tag-btn.active,
+.learning-note-filter-row button.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-bright, var(--accent));
+}
+.learning-note-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel-2, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.learning-note-frame-preview {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  max-height: 130px;
+}
+.learning-note-frame-preview img {
+  display: block;
+  width: 100%;
+  max-height: 130px;
+  object-fit: cover;
+}
+.learning-note-frame-preview button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(0, 0, 0, 0.72);
+}
+.learning-note-thumb {
+  display: block;
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  border-radius: 6px;
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.learning-note-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.learning-note-edit-box textarea {
+  width: 100%;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--field, var(--bg));
+  color: var(--text-primary);
+}
+
+.learning-autonext-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--accent-bg);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  font-size: 12.5px;
+}
+
+/* Course AI Tutor & Manual Chapters */
+.learning-tutor-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+.learning-tutor-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+.learning-tutor-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.learning-tutor-chips button {
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2, rgba(255, 255, 255, 0.03));
+  color: var(--text-secondary, var(--text-muted));
+  cursor: pointer;
+}
+.learning-tutor-chips button:hover {
+  border-color: var(--accent);
+  color: var(--accent-bright, var(--accent));
+}
+.learning-tutor-messages {
+  flex: 1;
+  min-height: 180px;
+  max-height: 46vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+.learning-tutor-msg {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2, rgba(255, 255, 255, 0.02));
+  font-size: 12px;
+}
+.learning-tutor-msg.is-user {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+.learning-tutor-msg header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.learning-tutor-msg pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  line-height: 1.65;
+}
+.learning-tutor-form {
+  display: flex;
+  gap: 6px;
+}
+.learning-tutor-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.learning-chapters-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.learning-chapter-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.learning-chapter-add input {
+  flex: 1;
+  min-width: 0;
+}
+.learning-chapter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.learning-chapter-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.learning-chapter-jump {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--panel-2, rgba(255, 255, 255, 0.02));
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.learning-chapter-jump:hover {
+  border-color: var(--accent);
+}
+.learning-chapter-jump strong {
+  flex: 1;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.learning-chapter-jump small {
+  font-size: 10px;
+  color: var(--text-muted);
+}

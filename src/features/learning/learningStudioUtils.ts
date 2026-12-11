@@ -8,6 +8,14 @@ export interface StudyNoteItem {
   kind: "note" | "bookmark";
   text: string;
   createdAt: number;
+  tag?: "point" | "question" | "step" | "bookmark";
+  frameDataUrl?: string | null;
+}
+
+export interface CustomChapterItem {
+  id: string;
+  startMs: number;
+  title: string;
 }
 
 export function computeUniformFrameTimes(durationMs: number | null | undefined, count: number): number[] {
@@ -188,5 +196,47 @@ export function saveStudyNotes(libraryId: string, courseId: string, items: Study
     window.localStorage.setItem(studyNotesStorageKey(libraryId, courseId), JSON.stringify(items));
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+
+export function studyNotesToFlashcardsDoc(courseTitle: string, notes: StudyNoteItem[]): JSONContent {
+  const sorted = [...notes].sort((a, b) => a.timeMs - b.timeMs);
+  const content: JSONContent[] = [
+    heading(1, `${courseTitle} — 复习卡片（Q&A）`),
+    paragraph("由学习库随堂笔记自动生成，可在知识库复习提醒中反复巩固。"),
+  ];
+  sorted.forEach((item, idx) => {
+    const label = item.tag === "question" ? "疑问复盘" : item.tag === "step" ? "操作步骤" : "核心要点";
+    content.push(heading(2, `Q${idx + 1} [${learningTime(item.timeMs)}] ${label}`));
+    content.push(paragraph(`回忆要点：${item.text.slice(0, 28)}${item.text.length > 28 ? "…" : ""}`));
+    content.push({
+      type: "blockquote",
+      content: [paragraph(`参考答案（${learningTime(item.timeMs)}）：${item.text}`)],
+    });
+  });
+  return { type: "doc", content };
+}
+
+function customChaptersKey(libraryId: string, courseId: string): string {
+  return `dcc-custom-chapters:v1:${libraryId}:${courseId}`;
+}
+
+export function loadCustomChapters(libraryId: string, courseId: string): CustomChapterItem[] {
+  try {
+    const raw = window.localStorage.getItem(customChaptersKey(libraryId, courseId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CustomChapterItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomChapters(libraryId: string, courseId: string, items: CustomChapterItem[]) {
+  try {
+    window.localStorage.setItem(customChaptersKey(libraryId, courseId), JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
   }
 }

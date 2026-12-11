@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "dcc-asset-library"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
