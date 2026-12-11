@@ -30,6 +30,40 @@ function detectPlatformLabel(url: string): string {
   return "在线视频";
 }
 
+function extractDownloadedEntries(result: unknown): Array<{ entryId: string; name?: string }> {
+  if (!result || typeof result !== "object") return [];
+  const obj = result as Record<string, unknown>;
+  const out: Array<{ entryId: string; name?: string }> = [];
+  if (Array.isArray(obj.rows)) {
+    for (const row of obj.rows) {
+      if (row && typeof row === "object") {
+        const rec = row as Record<string, unknown>;
+        const id =
+          typeof rec.entryId === "string"
+            ? rec.entryId
+            : typeof rec.mediaId === "string"
+              ? rec.mediaId
+              : null;
+        if (id) {
+          out.push({ entryId: id, name: typeof rec.name === "string" ? rec.name : undefined });
+        }
+      }
+    }
+  }
+  if (!out.length) {
+    const id =
+      typeof obj.entryId === "string"
+        ? obj.entryId
+        : typeof obj.mediaId === "string"
+          ? obj.mediaId
+          : null;
+    if (id) {
+      out.push({ entryId: id, name: typeof obj.name === "string" ? obj.name : undefined });
+    }
+  }
+  return out;
+}
+
 export function LearningUrlImport({
   libraryId,
   series,
@@ -54,6 +88,7 @@ export function LearningUrlImport({
 
   const targetSeriesRef = useRef<Series | null>(null);
   const processedTasksRef = useRef<Set<string>>(new Set());
+  const seriesQueueRef = useRef<Promise<void>>(Promise.resolve());
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -203,14 +238,8 @@ export function LearningUrlImport({
           if (!active || !mountedRef.current) return;
           if (task.status === "completed") {
             processedTasksRef.current.add(job.taskId);
-            const result = task.result as Record<string, unknown> | null;
-            const mediaId =
-              result && typeof result.entryId === "string"
-                ? result.entryId
-                : result && typeof result.mediaId === "string"
-                  ? result.mediaId
-                  : null;
-            if (!mediaId) {
+            const entries = extractDownloadedEntries(task.result);
+            if (!entries.length) {
               setJobs((prev) =>
                 prev.map((row) =>
                   row.taskId === job.taskId
@@ -221,42 +250,56 @@ export function LearningUrlImport({
               continue;
             }
             setJobs((prev) =>
-              prev.map((row) => (row.taskId === job.taskId ? { ...row, status: "creating_course" } : row))
+              prev.map((row) =>
+                row.taskId === job.taskId
+                  ? { ...row, status: "creating_course", title: entries[0].name || row.title }
+                  : row
+              )
             );
-            const course = await learningApi.ensureCourse(libraryId, mediaId);
-            if (targetSeriesRef.current) {
-              const latestSeriesList = await learningApi.listSeries(libraryId);
-              const latest = latestSeriesList.find((s) => s.id === targetSeriesRef.current?.id);
-              if (latest && !latest.orderedCourseIds.includes(course.id)) {
-                const updated = await learningApi.setSeriesMembers(
-                  libraryId,
-                  latest.id,
-                  latest.revision,
-                  [...latest.orderedCourseIds, course.id]
-                );
-                targetSeriesRef.current = updated;
-              }
-            }
-            if (autoAnalyze) {
-              try {
-                const subs = await learningApi.listSubtitles(libraryId, course.id);
-                const sub = [...subs].reverse().find((row) => row.cueCount > 0);
-                const frames = computeUniformFrameTimes(course.durationMs, 3);
-                if (sub || frames.length) {
-                  const preview = await learningApi.prepareCourseAnalysis(libraryId, course.id, {
-                    subtitleId: sub?.id || null,
-                    frameTimesMs: frames,
+            let primaryCourse: Course | undefined;
+            for (const downloaded of entries) {
+              const course = await learningApi.ensureCourse(libraryId, downloaded.entryId);
+              if (!primaryCourse) primaryCourse = course;
+              if (targetSeriesRef.current) {
+                const targetId = targetSeriesRef.current.id;
+                seriesQueueRef.current = seriesQueueRef.current
+                  .catch(() => undefined)
+                  .then(async () => {
+                    const latestSeriesList = await learningApi.listSeries(libraryId);
+                    const latest = latestSeriesList.find((s) => s.id === targetId);
+                    if (latest && !latest.orderedCourseIds.includes(course.id)) {
+                      const updated = await learningApi.setSeriesMembers(
+                        libraryId,
+                        latest.id,
+                        latest.revision,
+                        [...latest.orderedCourseIds, course.id]
+                      );
+                      targetSeriesRef.current = updated;
+                    }
                   });
-                  await api.startLibraryTask(
-                    {
-                      kind: "courseAnalysis",
-                      request: { courseId: course.id, previewId: preview.previewId, stage: "segments", autoSummary: true },
-                    },
-                    libraryId
-                  );
+                await seriesQueueRef.current;
+              }
+              if (autoAnalyze) {
+                try {
+                  const subs = await learningApi.listSubtitles(libraryId, course.id);
+                  const sub = [...subs].reverse().find((row) => row.cueCount > 0);
+                  const frames = computeUniformFrameTimes(course.durationMs, 3);
+                  if (sub || frames.length) {
+                    const preview = await learningApi.prepareCourseAnalysis(libraryId, course.id, {
+                      subtitleId: sub?.id || null,
+                      frameTimesMs: frames,
+                    });
+                    await api.startLibraryTask(
+                      {
+                        kind: "courseAnalysis",
+                        request: { courseId: course.id, previewId: preview.previewId, stage: "segments", autoSummary: true },
+                      },
+                      libraryId
+                    );
+                  }
+                } catch {
+                  // Non-fatal: course is already created
                 }
-              } catch {
-                // Non-fatal: course is already created
               }
             }
             window.dispatchEvent(new CustomEvent("learning-memberships-changed", { detail: { libraryId } }));
@@ -265,7 +308,7 @@ export function LearningUrlImport({
               setJobs((prev) =>
                 prev.map((row) =>
                   row.taskId === job.taskId
-                    ? { ...row, status: "done", course, message: "已下载并自动建课" }
+                    ? { ...row, status: "done", course: primaryCourse, title: primaryCourse?.title || row.title, message: "已下载并自动建课" }
                     : row
                 )
               );

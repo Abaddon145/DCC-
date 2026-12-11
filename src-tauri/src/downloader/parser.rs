@@ -1,7 +1,7 @@
 use super::models::{DownloadInfo, DownloadProgress};
 pub fn info(url: &str, value: &serde_json::Value) -> Result<DownloadInfo, String> {
     let url = super::domain::validate_url(url)?;
-    let title = value["title"]
+    let title: String = value["title"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or("源站未返回有效标题")?
@@ -27,7 +27,8 @@ pub fn info(url: &str, value: &serde_json::Value) -> Result<DownloadInfo, String
         .into_iter()
         .flatten()
         .take(500)
-        .filter_map(|item| {
+        .enumerate()
+        .filter_map(|(idx, item)| {
             let raw = item["webpage_url"]
                 .as_str()
                 .or_else(|| item["url"].as_str())?;
@@ -41,14 +42,14 @@ pub fn info(url: &str, value: &serde_json::Value) -> Result<DownloadInfo, String
             } else {
                 raw.into()
             };
+            let entry_title = ["title", "fulltitle", "part", "alt_title"]
+                .iter()
+                .find_map(|k| item[*k].as_str().map(str::trim).filter(|s| !s.is_empty()))
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("{title} - P{}", idx + 1));
             Some(super::models::PlaylistEntry {
                 url: super::domain::validate_url(&raw).ok()?,
-                title: item["title"]
-                    .as_str()
-                    .unwrap_or("未命名视频")
-                    .chars()
-                    .take(500)
-                    .collect(),
+                title: entry_title.chars().take(500).collect(),
                 duration: item["duration"].as_f64(),
             })
         })
