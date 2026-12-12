@@ -390,8 +390,25 @@ pub fn ensure_learning_course(
     expected_library_id: String,
     media_id: String,
 ) -> Result<Course, String> {
-    current(state.with_library_if_id(&expected_library_id, |db, _| {
-        store::ensure_course(db, &media_id)
+    current(state.with_library_if_id(&expected_library_id, |db, base| {
+        let course = store::ensure_course(db, &media_id)?;
+        // Automatically attach any downloaded .srt/.vtt subtitles stored under media_files
+        if let Ok(mut stmt) = db.prepare(
+            "SELECT rel_path FROM media_files WHERE entry_id=?1 AND logical_path LIKE 'subtitles/%'",
+        ) {
+            if let Ok(rows) = stmt.query_map([&media_id], |r| r.get::<_, String>(0)) {
+                for rel in rows.flatten() {
+                    let lower = rel.to_ascii_lowercase();
+                    if lower.ends_with(".srt") || lower.ends_with(".vtt") {
+                        let full = base.join(&rel);
+                        if full.is_file() {
+                            let _ = super::subtitles::import(db, base, &course.id, &full);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(course)
     }))
 }
 #[tauri::command]

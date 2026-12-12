@@ -37,6 +37,36 @@ const TAG_META: Record<NonNullable<StudyNoteItem["tag"]>, string> = {
   bookmark: "书签",
 };
 
+async function compressFrameDataUrl(dataUrl: string): Promise<string> {
+  if (typeof document === "undefined" || typeof Image === "undefined") return dataUrl;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxW = 520;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL("image/jpeg", 0.72);
+        resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 export function StudyNotesPanel({
   libraryId,
   courseId,
@@ -114,7 +144,8 @@ export function StudyNotesPanel({
       const dataUrl = excerpt.prepared.frame?.dataUrl || null;
       void learningApi.cancelExcerptPreview(libraryId, previewId).catch(() => undefined);
       if (!dataUrl) throw new Error("当前时间点无法提取视频画面");
-      setPendingFrame(dataUrl);
+      const compact = await compressFrameDataUrl(dataUrl);
+      setPendingFrame(compact);
       notify?.(`已截取 ${learningTime(pos)} 画面，提交笔记即可附带截帧`);
     } catch (reason) {
       notify?.(`截帧失败：${String(reason)}`, true);

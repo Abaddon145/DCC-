@@ -77,6 +77,7 @@ export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,
   const [customChapters,setCustomChapters]=useState<CustomChapterItem[]>(()=>loadCustomChapters(libraryId,initialCourseId));
   const [studyNotes,setStudyNotes]=useState<StudyNoteItem[]>(()=>loadStudyNotes(libraryId,initialCourseId));
   const autoCompletedRef=useRef<string>("");
+  const autoLoadedSubRef=useRef<string>("");
   useEffect(()=>{setChapters([]);setLoadedCues([]);setAutoNextCountdown(null);setCustomChapters(loadCustomChapters(libraryId,courseId));setStudyNotes(loadStudyNotes(libraryId,courseId));},[libraryId,courseId]);
   const addStudyNote=useCallback((text:string,kind:"note"|"bookmark",timeMs:number,extra?:{tag?:StudyNoteItem["tag"];frameDataUrl?:string|null})=>{
     setStudyNotes(prev=>{
@@ -274,6 +275,20 @@ export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,
     return()=>{window.removeEventListener("keydown",key,true);window.removeEventListener("pointerdown",outside,true);};
   },[help]);
   useEffect(()=>{if(snapshot?.ready&&!hasLearningOverlay()&&document.activeElement===document.body)root.current?.focus();},[snapshot?.ready]);
+  // Auto-load the latest course subtitle into the native player on startup
+  useEffect(()=>{
+    if(!snapshot?.ready||snapshot.subtitleId!=null||typeof learningApi.listSubtitles!=="function"||typeof learningApi.loadSubtitle!=="function")return;
+    const key=`${libraryId}:${courseId}:${snapshot.sessionId}`;
+    if(autoLoadedSubRef.current===key)return;
+    autoLoadedSubRef.current=key;
+    let active=true;
+    void learningApi.listSubtitles(libraryId,courseId).then(rows=>{
+      if(!active||current.current?.sessionId!==snapshot.sessionId)return;
+      const latest=[...rows].reverse().find(r=>r.cueCount>0);
+      if(latest)void learningApi.loadSubtitle(libraryId,snapshot.sessionId,latest.id).catch(()=>{});
+    }).catch(()=>{});
+    return()=>{active=false;};
+  },[snapshot?.ready,snapshot?.sessionId,snapshot?.subtitleId,libraryId,courseId]);
   // Auto-mark course completed at >= 95% playback progress
   useEffect(()=>{
     if(!snapshot?.ready||completed||!snapshot.durationMs||snapshot.durationMs<10000)return;

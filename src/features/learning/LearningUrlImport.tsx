@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Globe, ListChecks, Loader2, Play, Sparkles, X } from "lucide-react";
+import { CheckCircle2, Globe, ListChecks, Loader2, Play, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../../lib/api";
-import type { DownloadInfo, DownloadTool, LibraryTask } from "../../types";
+import type { DownloadInfo, DownloadTool } from "../../types";
 import { learningApi } from "./api";
-import { computeUniformFrameTimes } from "./learningStudioUtils";
-import type { Course, Series } from "./types";
+import {
+  clearFinishedLearningUrlJobs,
+  getLearningUrlJobs,
+  registerLearningUrlJobs,
+  subscribeLearningUrlJobs,
+  type TrackedUrlJob,
+} from "./learningUrlCoordinator";
+import type { Series } from "./types";
 
 export interface LearningUrlImportProps {
   libraryId: string;
@@ -14,54 +20,11 @@ export interface LearningUrlImportProps {
   onOpenCourse?: (courseId: string, mediaId: string) => void;
 }
 
-interface TrackedUrlJob {
-  taskId: string;
-  url: string;
-  title: string;
-  status: "downloading" | "creating_course" | "done" | "failed";
-  message?: string;
-  course?: Course;
-}
-
 function detectPlatformLabel(url: string): string {
   const lower = url.toLowerCase();
   if (lower.includes("bilibili.com") || lower.includes("b23.tv")) return "B 站";
   if (lower.includes("youtube.com") || lower.includes("youtu.be")) return "YouTube";
   return "在线视频";
-}
-
-function extractDownloadedEntries(result: unknown): Array<{ entryId: string; name?: string }> {
-  if (!result || typeof result !== "object") return [];
-  const obj = result as Record<string, unknown>;
-  const out: Array<{ entryId: string; name?: string }> = [];
-  if (Array.isArray(obj.rows)) {
-    for (const row of obj.rows) {
-      if (row && typeof row === "object") {
-        const rec = row as Record<string, unknown>;
-        const id =
-          typeof rec.entryId === "string"
-            ? rec.entryId
-            : typeof rec.mediaId === "string"
-              ? rec.mediaId
-              : null;
-        if (id) {
-          out.push({ entryId: id, name: typeof rec.name === "string" ? rec.name : undefined });
-        }
-      }
-    }
-  }
-  if (!out.length) {
-    const id =
-      typeof obj.entryId === "string"
-        ? obj.entryId
-        : typeof obj.mediaId === "string"
-          ? obj.mediaId
-          : null;
-    if (id) {
-      out.push({ entryId: id, name: typeof obj.name === "string" ? obj.name : undefined });
-    }
-  }
-  return out;
 }
 
 export function LearningUrlImport({
@@ -84,15 +47,23 @@ export function LearningUrlImport({
   const [tools, setTools] = useState<DownloadTool[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [jobs, setJobs] = useState<TrackedUrlJob[]>([]);
+  const [jobs, setJobs] = useState<TrackedUrlJob[]>(() => getLearningUrlJobs(libraryId));
 
-  const targetSeriesRef = useRef<Series | null>(null);
-  const processedTasksRef = useRef<Set<string>>(new Set());
-  const seriesQueueRef = useRef<Promise<void>>(Promise.resolve());
   const mountedRef = useRef(true);
+  const onCoursesReadyRef = useRef(onCoursesReady);
+  onCoursesReadyRef.current = onCoursesReady;
 
   useEffect(() => {
     mountedRef.current = true;
+    setJobs(getLearningUrlJobs(libraryId));
+    const unsubscribe = subscribeLearningUrlJobs(() => {
+      if (!mountedRef.current) return;
+      const latest = getLearningUrlJobs(libraryId);
+      setJobs(latest);
+      if (latest.some((j) => j.status === "done")) {
+        onCoursesReadyRef.current();
+      }
+    });
     void api
       .getDownloadTools()
       .then((rows) => {
@@ -101,8 +72,9 @@ export function LearningUrlImport({
       .catch(() => undefined);
     return () => {
       mountedRef.current = false;
+      unsubscribe();
     };
-  }, []);
+  }, [libraryId]);
 
   const toolsReady = tools.length === 0 || tools.every((t) => t.ready);
 
@@ -135,30 +107,25 @@ export function LearningUrlImport({
     }
   };
 
-  const resolveTargetSeries = async (fallbackTitle: string): Promise<Series | null> => {
+  const resolveTargetSeriesId = async (fallbackTitle: string): Promise<string | null> => {
     if (!seriesChoice) return null;
     if (seriesChoice === "__auto__") {
-      if (targetSeriesRef.current) return targetSeriesRef.current;
       const cleanName = fallbackTitle.trim().slice(0, 120) || "在线导入教程";
       const created = await learningApi.upsertSeries(libraryId, {
         name: cleanName,
         description: "从 B 站 / YouTube 链接自动导入",
       });
-      targetSeriesRef.current = created;
-      return created;
+      return created.id;
     }
-    const existing = series.find((s) => s.id === seriesChoice) || null;
-    targetSeriesRef.current = existing;
-    return existing;
+    return series.find((s) => s.id === seriesChoice)?.id || null;
   };
 
   const enqueueUrls = async (items: Array<{ url: string; title: string }>, seriesTitle: string) => {
     if (!items.length || busy) return;
     setBusy(true);
     setError("");
-    targetSeriesRef.current = null;
     try {
-      await resolveTargetSeries(seriesTitle);
+      const targetSeriesId = await resolveTargetSeriesId(seriesTitle);
       const createdJobs: TrackedUrlJob[] = [];
       for (const item of items) {
         const task = await api.startLibraryTask(
@@ -177,15 +144,16 @@ export function LearningUrlImport({
         );
         createdJobs.push({
           taskId: task.id,
+          libraryId,
           url: item.url,
           title: item.title,
+          seriesId: targetSeriesId,
+          autoAnalyze,
           status: "downloading",
         });
       }
       window.dispatchEvent(new Event("library-task-started"));
-      if (mountedRef.current) {
-        setJobs((prev) => [...createdJobs, ...prev]);
-      }
+      registerLearningUrlJobs(createdJobs);
     } catch (reason) {
       if (mountedRef.current) setError(`提交导入任务失败：${String(reason)}`);
     } finally {
@@ -224,116 +192,7 @@ export function LearningUrlImport({
     );
   };
 
-  const hasDownloadingJobs = jobs.some((j) => j.status === "downloading");
-
-  useEffect(() => {
-    if (!hasDownloadingJobs) return;
-    let active = true;
-    const poll = async () => {
-      const pending = jobs.filter((j) => j.status === "downloading");
-      for (const job of pending) {
-        if (!active || processedTasksRef.current.has(job.taskId)) continue;
-        try {
-          const task: LibraryTask = await api.getLibraryTask(job.taskId);
-          if (!active || !mountedRef.current) return;
-          if (task.status === "completed") {
-            processedTasksRef.current.add(job.taskId);
-            const entries = extractDownloadedEntries(task.result);
-            if (!entries.length) {
-              setJobs((prev) =>
-                prev.map((row) =>
-                  row.taskId === job.taskId
-                    ? { ...row, status: "failed", message: "下载完成但未返回媒体条目 ID" }
-                    : row
-                )
-              );
-              continue;
-            }
-            setJobs((prev) =>
-              prev.map((row) =>
-                row.taskId === job.taskId
-                  ? { ...row, status: "creating_course", title: entries[0].name || row.title }
-                  : row
-              )
-            );
-            let primaryCourse: Course | undefined;
-            for (const downloaded of entries) {
-              const course = await learningApi.ensureCourse(libraryId, downloaded.entryId);
-              if (!primaryCourse) primaryCourse = course;
-              if (targetSeriesRef.current) {
-                const targetId = targetSeriesRef.current.id;
-                seriesQueueRef.current = seriesQueueRef.current
-                  .catch(() => undefined)
-                  .then(async () => {
-                    const latestSeriesList = await learningApi.listSeries(libraryId);
-                    const latest = latestSeriesList.find((s) => s.id === targetId);
-                    if (latest && !latest.orderedCourseIds.includes(course.id)) {
-                      const updated = await learningApi.setSeriesMembers(
-                        libraryId,
-                        latest.id,
-                        latest.revision,
-                        [...latest.orderedCourseIds, course.id]
-                      );
-                      targetSeriesRef.current = updated;
-                    }
-                  });
-                await seriesQueueRef.current;
-              }
-              if (autoAnalyze) {
-                try {
-                  const subs = await learningApi.listSubtitles(libraryId, course.id);
-                  const sub = [...subs].reverse().find((row) => row.cueCount > 0);
-                  const frames = computeUniformFrameTimes(course.durationMs, 3);
-                  if (sub || frames.length) {
-                    const preview = await learningApi.prepareCourseAnalysis(libraryId, course.id, {
-                      subtitleId: sub?.id || null,
-                      frameTimesMs: frames,
-                    });
-                    await api.startLibraryTask(
-                      {
-                        kind: "courseAnalysis",
-                        request: { courseId: course.id, previewId: preview.previewId, stage: "segments", autoSummary: true },
-                      },
-                      libraryId
-                    );
-                  }
-                } catch {
-                  // Non-fatal: course is already created
-                }
-              }
-            }
-            window.dispatchEvent(new CustomEvent("learning-memberships-changed", { detail: { libraryId } }));
-            onCoursesReady();
-            if (mountedRef.current) {
-              setJobs((prev) =>
-                prev.map((row) =>
-                  row.taskId === job.taskId
-                    ? { ...row, status: "done", course: primaryCourse, title: primaryCourse?.title || row.title, message: "已下载并自动建课" }
-                    : row
-                )
-              );
-            }
-          } else if (["failed", "cancelled", "interrupted", "stopped"].includes(task.status)) {
-            processedTasksRef.current.add(job.taskId);
-            setJobs((prev) =>
-              prev.map((row) =>
-                row.taskId === job.taskId
-                  ? { ...row, status: "failed", message: task.message || `任务状态：${task.status}` }
-                  : row
-              )
-            );
-          }
-        } catch {
-          // Keep polling on transient read error
-        }
-      }
-    };
-    const timer = window.setInterval(() => void poll(), 2000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [hasDownloadingJobs, jobs, libraryId, autoAnalyze, onCoursesReady]);
+  const finishedCount = jobs.filter((j) => j.status === "done" || j.status === "failed").length;
 
   return (
     <div
@@ -352,7 +211,7 @@ export function LearningUrlImport({
             <h2>
               <Globe size={18} /> 从 B 站 / YouTube 链接拉入学习库
             </h2>
-            <p>粘贴单视频、B 站合集/分 P 或 YouTube Playlist，自动下载视频与外挂字幕并一键建课归系列。</p>
+            <p>粘贴单视频、B 站合集/分 P 或 YouTube Playlist；关闭本窗口后后台仍会自动完成下载、建课、挂字幕与归入系列。</p>
           </div>
           <button type="button" className="icon-button" aria-label="关闭链接导入" onClick={onClose}>
             <X size={16} />
@@ -431,7 +290,7 @@ export function LearningUrlImport({
             </label>
             <label className="learning-url-check">
               <input type="checkbox" checked={subtitles} onChange={(e) => setSubtitles(e.target.checked)} />
-              <span>自动下载 CC / 外挂字幕</span>
+              <span>自动下载并挂载 CC / 外挂字幕</span>
             </label>
             <label className="learning-url-check">
               <input type="checkbox" checked={autoAnalyze} onChange={(e) => setAutoAnalyze(e.target.checked)} />
@@ -530,10 +389,24 @@ export function LearningUrlImport({
 
           {jobs.length > 0 && (
             <section className="learning-url-jobs" aria-label="链接导入队列">
-              <h3>导入进度 ({jobs.filter((j) => j.status === "done").length}/{jobs.length})</h3>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <h3>
+                  导入进度 ({jobs.filter((j) => j.status === "done").length}/{jobs.length})
+                </h3>
+                {finishedCount > 0 && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    style={{ height: 26, fontSize: 11 }}
+                    onClick={() => clearFinishedLearningUrlJobs(libraryId)}
+                  >
+                    <Trash2 size={12} /> 清理已完成记录
+                  </button>
+                )}
+              </div>
               <ul>
-                {jobs.map((job) => (
-                  <li key={job.taskId} className={`is-${job.status}`}>
+                {jobs.map((job, idx) => (
+                  <li key={`${job.taskId}-${idx}`} className={`is-${job.status}`}>
                     <span className="learning-url-job-title">{job.title}</span>
                     <span className="learning-url-job-status">
                       {job.status === "downloading" && (
