@@ -4,7 +4,10 @@ use crate::asset::{
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock, RwLock},
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +25,131 @@ pub struct EmbeddingIndexReport {
     pub indexed: usize,
     pub remaining: usize,
     pub total_assets: usize,
+}
+
+struct CachedVectorEntry {
+    asset_id: String,
+    unit_vector: Vec<f32>,
+}
+
+struct CachedVectorSnapshot {
+    row_count: i64,
+    max_updated_at: String,
+    entries: Arc<Vec<CachedVectorEntry>>,
+}
+
+static VECTOR_INDEX_CACHE: OnceLock<RwLock<HashMap<String, CachedVectorSnapshot>>> =
+    OnceLock::new();
+
+fn vector_cache() -> &'static RwLock<HashMap<String, CachedVectorSnapshot>> {
+    VECTOR_INDEX_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+pub fn invalidate_vector_cache() {
+    if let Ok(mut guard) = vector_cache().write() {
+        guard.clear();
+    }
+}
+
+fn normalize_unit(vec: &[f32]) -> Option<Vec<f32>> {
+    if vec.is_empty() {
+        return None;
+    }
+    let mut norm_sq = 0.0f64;
+    for &v in vec {
+        let vf = f64::from(v);
+        norm_sq += vf * vf;
+    }
+    let norm = norm_sq.sqrt();
+    if norm <= 1e-12 || !norm.is_finite() {
+        return None;
+    }
+    let inv = (1.0 / norm) as f32;
+    Some(vec.iter().map(|&v| v * inv).collect())
+}
+
+#[inline]
+fn dot_product(a: &[f32], b: &[f32]) -> f32 {
+    let mut sum = 0.0f32;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        sum += x * y;
+    }
+    sum
+}
+
+fn load_or_get_cached_vectors(
+    db: &Connection,
+    model: &str,
+) -> Result<Arc<Vec<CachedVectorEntry>>, String> {
+    let trimmed_model = model.trim();
+    let db_path = db
+        .path()
+        .and_then(|s| (!s.is_empty()).then(|| s.to_string()));
+
+    let (row_count, max_updated_at): (i64, String) = db
+        .query_row(
+            "SELECT COUNT(*), COALESCE(MAX(updated_at), '') FROM asset_embeddings WHERE model=?1",
+            [trimmed_model],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|e| e.to_string())?;
+
+    let cache_key = db_path.map(|p| format!("{p}::{trimmed_model}"));
+    if let Some(ref key) = cache_key {
+        if let Ok(guard) = vector_cache().read() {
+            if let Some(hit) = guard.get(key) {
+                if hit.row_count == row_count && hit.max_updated_at == max_updated_at {
+                    return Ok(Arc::clone(&hit.entries));
+                }
+            }
+        }
+    }
+
+    let mut entries = Vec::with_capacity(row_count.max(0) as usize);
+    let mut stmt = db
+        .prepare(
+            "SELECT asset_id, vector_blob, vector, dimensions FROM asset_embeddings WHERE model=?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([trimmed_model], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<Vec<u8>>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, usize>(3)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let (asset_id, blob, text, dims) = row.map_err(|e| e.to_string())?;
+        if let Ok(raw_vec) = crate::ai::embedding::decode_vector(blob.as_deref(), &text, dims) {
+            if let Some(unit_vector) = normalize_unit(&raw_vec) {
+                entries.push(CachedVectorEntry {
+                    asset_id,
+                    unit_vector,
+                });
+            }
+        }
+    }
+
+    let arc = Arc::new(entries);
+    if let Some(key) = cache_key {
+        if let Ok(mut guard) = vector_cache().write() {
+            if guard.len() > 16 {
+                guard.clear();
+            }
+            guard.insert(
+                key,
+                CachedVectorSnapshot {
+                    row_count,
+                    max_updated_at,
+                    entries: Arc::clone(&arc),
+                },
+            );
+        }
+    }
+    Ok(arc)
 }
 
 pub fn available() -> bool {
@@ -79,6 +207,7 @@ pub fn status(
     })
 }
 
+#[allow(dead_code)]
 pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     if a.is_empty() || a.len() != b.len() {
         return 0.0;
@@ -131,42 +260,25 @@ pub fn hybrid_search(
     let mut rrf_scores: HashMap<String, f64> = HashMap::new();
     for (rank, item) in lexical_page.items.iter().enumerate() {
         if asset_map.contains_key(&item.id) {
-            // RRF k = 60, boost lexical exact matches slightly (weight 1.15)
             *rrf_scores.entry(item.id.clone()).or_default() += 1.15 / (60.0 + (rank + 1) as f64);
         }
     }
 
-    // 2. Dense vector cosine recall over stored BLOB / legacy JSON embeddings
+    // 2. Fast in-memory pre-normalized vector inner-product recall
     let mut semantic_hits: Vec<(String, f32)> = Vec::new();
-    let mut stmt = db
-        .prepare(
-            "SELECT asset_id, vector_blob, vector, dimensions FROM asset_embeddings WHERE model=?1",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([model.trim()], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Option<Vec<u8>>>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, usize>(3)?,
-            ))
-        })
-        .map_err(|e| e.to_string())?;
-    for row in rows {
-        let (asset_id, blob, text, dims) = row.map_err(|e| e.to_string())?;
-        if !asset_map.contains_key(&asset_id) {
-            continue;
-        }
-        if let Ok(vec) = crate::ai::embedding::decode_vector(blob.as_deref(), &text, dims) {
-            if vec.len() == query_vector.len() {
-                let sim = cosine_similarity(query_vector, &vec);
+    if let Some(unit_query) = normalize_unit(query_vector) {
+        let cached = load_or_get_cached_vectors(db, model)?;
+        let qlen = unit_query.len();
+        for entry in cached.iter() {
+            if entry.unit_vector.len() == qlen && asset_map.contains_key(&entry.asset_id) {
+                let sim = dot_product(&unit_query, &entry.unit_vector);
                 if sim >= 0.22 {
-                    semantic_hits.push((asset_id, sim));
+                    semantic_hits.push((entry.asset_id.clone(), sim));
                 }
             }
         }
     }
+
     semantic_hits.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     for (rank, (asset_id, sim)) in semantic_hits.into_iter().take(200).enumerate() {
         *rrf_scores.entry(asset_id).or_default() +=
@@ -202,7 +314,7 @@ mod tests {
     use crate::ai::embedding::{store, EmbeddingInput};
 
     #[test]
-    fn hybrid_search_fuses_binary_blob_vectors_and_lexical_hits() {
+    fn hybrid_search_fuses_cached_unit_vectors_and_refreshes_on_store() {
         let dir = tempfile::tempdir().unwrap();
         let db = crate::db::open_database(&dir.path().join("library.db")).unwrap();
         let make_asset = |name: &str, desc: &str| -> String {
@@ -248,23 +360,33 @@ mod tests {
         assert_eq!(st.indexed_assets, 2);
         assert_eq!(st.total_assets, 2);
 
-        // Pure semantic recall (query words do not literally appear in title/description)
-        let page = hybrid_search(
-            &db,
-            &CoreSearchRequest {
-                locale: "zh-CN".into(),
-                query: "未来科幻都市夜景".into(),
-                asset_type: None,
-                source: None,
-                project_id: None,
-                offset: 0,
-                limit: 20,
-            },
-            &[0.96, 0.04, 0.0],
-            "bge-m3",
-        )
-        .unwrap();
+        // First search warms the in-memory cache
+        let req = CoreSearchRequest {
+            locale: "zh-CN".into(),
+            query: "未来科幻都市夜景".into(),
+            asset_type: None,
+            source: None,
+            project_id: None,
+            offset: 0,
+            limit: 20,
+        };
+        let page = hybrid_search(&db, &req, &[0.96, 0.04, 0.0], "bge-m3").unwrap();
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].id, cyber);
+
+        // Second search hits memory cache and adding a new vector invalidates automatically
+        let desert = make_asset("撒哈拉沙丘", "风化黄沙地貌");
+        store(
+            &db,
+            &EmbeddingInput {
+                asset_id: desert.clone(),
+                vector: vec![0.0, 0.0, 1.0],
+                model: "bge-m3".into(),
+                input_fingerprint: "fp3".into(),
+            },
+        )
+        .unwrap();
+        let page2 = hybrid_search(&db, &req, &[0.0, 0.0, 0.99], "bge-m3").unwrap();
+        assert_eq!(page2.items[0].id, desert);
     }
 }

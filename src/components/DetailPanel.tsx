@@ -1,6 +1,7 @@
 import { BriefcaseBusiness, Calendar, Copy, Edit3, ExternalLink, FileBox, Heart, Images, Link2, RefreshCw, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { api } from "../lib/api";
 import type { AssetDetail, ContentLanguage } from "../types";
 import { formatBytes } from "../lib/validation";
 import { ImagePreview } from "./ImagePreview";
@@ -96,6 +97,7 @@ export function DetailPanel({ onTranslate, translating = false, onAi, asset, con
         </div>
         <div className="detail-action-group" role="group" aria-label="管理素材">
         {compare&&currentPreview?.type==="image"&&<button className="secondary-button" onClick={()=>compare.add({kind:"asset",id:currentPreview.image.id,title:currentPreview.image.originalName})}>加入 A/B 对比</button>}
+        {!!asset.images.length&&typeof api.startNativeFileDrag==="function"&&<button type="button" className="secondary-button" title="按住左键将封面原图直接拖入外部软件" onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();void api.startNativeFileDrag({assetIds:[asset.id]}).catch(()=>{});}}>按住拖出图片</button>}
         {compare&&currentPreview?.type==="library"&&currentPreview.media.kind==="image"&&<button className="secondary-button" onClick={()=>compare.add({kind:"media",id:currentPreview.media.primaryFileId,title:currentPreview.media.name})}>加入 A/B 对比</button>}
         {!!(asset.images.length + (asset.media?.length || 0)) && <button className="secondary-button" onClick={() => onCollectMedia?.(asset.id)} title="复制为独立媒体条目"><Images size={17} />收录到媒体库</button>}
         {onAi && <button className="secondary-button" onClick={() => onAi(asset.id)}>AI 整理</button>}

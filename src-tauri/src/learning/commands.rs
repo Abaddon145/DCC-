@@ -544,6 +544,197 @@ pub fn delete_learning_series(
     }))
 }
 
+#[tauri::command]
+pub fn list_learning_study_notes(
+    state: State<AppState>,
+    expected_library_id: String,
+    course_id: String,
+) -> Result<Vec<super::study_store::StudyNoteRecord>, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::list_study_notes(db, &course_id)
+    }))
+}
+
+#[tauri::command]
+pub fn upsert_learning_study_note(
+    state: State<AppState>,
+    expected_library_id: String,
+    input: super::study_store::UpsertStudyNoteInput,
+) -> Result<super::study_store::StudyNoteRecord, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, base| {
+        super::study_store::upsert_study_note(db, base, input)
+    }))
+}
+
+#[tauri::command]
+pub fn import_legacy_learning_study_notes(
+    state: State<AppState>,
+    expected_library_id: String,
+    course_id: String,
+    items: Vec<super::study_store::UpsertStudyNoteInput>,
+) -> Result<usize, String> {
+    current(
+        state.with_library_mut_if_id(&expected_library_id, |db, base| {
+            super::study_store::import_legacy_study_notes(db, base, &course_id, items)
+        }),
+    )
+}
+
+#[tauri::command]
+pub fn delete_learning_study_note(
+    state: State<AppState>,
+    expected_library_id: String,
+    id: String,
+) -> Result<(), String> {
+    current(state.with_library_if_id(&expected_library_id, |db, base| {
+        super::study_store::delete_study_note(db, base, &id)
+    }))
+}
+
+#[tauri::command]
+pub fn list_learning_custom_chapters(
+    state: State<AppState>,
+    expected_library_id: String,
+    course_id: String,
+) -> Result<Vec<super::study_store::CustomChapterRecord>, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::list_custom_chapters(db, &course_id)
+    }))
+}
+
+#[tauri::command]
+pub fn upsert_learning_custom_chapter(
+    state: State<AppState>,
+    expected_library_id: String,
+    input: super::study_store::UpsertCustomChapterInput,
+) -> Result<super::study_store::CustomChapterRecord, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::upsert_custom_chapter(db, input)
+    }))
+}
+
+#[tauri::command]
+pub fn import_legacy_learning_custom_chapters(
+    state: State<AppState>,
+    expected_library_id: String,
+    course_id: String,
+    items: Vec<super::study_store::UpsertCustomChapterInput>,
+) -> Result<usize, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::import_legacy_custom_chapters(db, &course_id, items)
+    }))
+}
+
+#[tauri::command]
+pub fn delete_learning_custom_chapter(
+    state: State<AppState>,
+    expected_library_id: String,
+    id: String,
+) -> Result<(), String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::delete_custom_chapter(db, &id)
+    }))
+}
+
+#[tauri::command]
+pub fn get_learning_subtitle_translations(
+    state: State<AppState>,
+    expected_library_id: String,
+    subtitle_id: String,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::get_subtitle_translations(db, &subtitle_id)
+    }))
+}
+
+#[tauri::command]
+pub fn save_learning_subtitle_translations(
+    state: State<AppState>,
+    expected_library_id: String,
+    subtitle_id: String,
+    entries: std::collections::HashMap<String, String>,
+) -> Result<usize, String> {
+    current(state.with_library_mut_if_id(&expected_library_id, |db, _| {
+        super::study_store::save_subtitle_translations(db, &subtitle_id, entries)
+    }))
+}
+
+#[tauri::command]
+pub fn get_learning_flashcard_stats(
+    state: State<AppState>,
+    expected_library_id: String,
+    course_id: Option<String>,
+) -> Result<super::study_store::FlashcardStats, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::get_flashcard_stats(db, course_id.as_deref())
+    }))
+}
+
+#[tauri::command]
+pub fn list_learning_flashcards(
+    state: State<AppState>,
+    expected_library_id: String,
+    course_id: Option<String>,
+    due_only: bool,
+    limit: i64,
+) -> Result<Vec<super::study_store::FlashcardItem>, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::list_flashcards(db, course_id.as_deref(), due_only, limit)
+    }))
+}
+
+#[tauri::command]
+pub fn create_learning_flashcards(
+    state: State<AppState>,
+    expected_library_id: String,
+    cards: Vec<super::study_store::NewFlashcardInput>,
+) -> Result<usize, String> {
+    current(state.with_library_mut_if_id(&expected_library_id, |db, _| {
+        super::study_store::create_flashcards(db, cards)
+    }))
+}
+
+#[tauri::command]
+pub fn review_learning_flashcard(
+    state: State<AppState>,
+    expected_library_id: String,
+    id: String,
+    grade: String,
+) -> Result<super::study_store::FlashcardItem, String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::review_flashcard(db, &id, &grade)
+    }))
+}
+
+#[tauri::command]
+pub fn delete_learning_flashcard(
+    state: State<AppState>,
+    expected_library_id: String,
+    id: String,
+) -> Result<(), String> {
+    current(state.with_library_if_id(&expected_library_id, |db, _| {
+        super::study_store::delete_flashcard(db, &id)
+    }))
+}
+
+#[tauri::command]
+pub async fn ask_learning_tutor(
+    app: tauri::AppHandle,
+    request: super::tutor_ai::AskLearningTutorRequest,
+) -> Result<super::tutor_ai::AskLearningTutorReply, String> {
+    super::tutor_ai::ask_tutor(app, request).await
+}
+
+#[tauri::command]
+pub async fn translate_learning_subtitle_cues(
+    app: tauri::AppHandle,
+    expected_library_id: String,
+    subtitle_id: String,
+    cues: Vec<super::tutor_ai::SubtitleCueToTranslate>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    super::tutor_ai::translate_subtitle_cues(app, expected_library_id, subtitle_id, cues).await
+}
+
 #[cfg(test)]
 mod learning_store_commands_tests {
     use super::*;

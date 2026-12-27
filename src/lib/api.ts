@@ -20,6 +20,7 @@ async function runLibraryTask<T>(payload: LibraryTaskRequest, expectedLibraryId?
 export const assetMediaUrl = (id: string, variant: "stream" | "thumbnail" | "original" = "stream") => `http://dcc-media.localhost/${encodeURIComponent(id)}/${variant}`;
 export const mediaLibraryFileUrl = (fileId: string) => `http://dcc-media.localhost/library/file/${encodeURIComponent(fileId)}`;
 export const mediaLibraryBundleUrl = (entryId: string, logicalPath: string) => `http://dcc-media.localhost/library/bundle/${encodeURIComponent(entryId)}/${logicalPath.split("/").map(encodeURIComponent).join("/")}`;
+export const watchFolderThumbUrl = (fileId: string, modifiedAt = 0) => `http://dcc-media.localhost/watch-thumb/${encodeURIComponent(fileId)}?m=${modifiedAt}`;
 
 export const api = {
   getExternalBackupSummary: (expectedLibraryId:string) => invoke<{count:number;bytes:number}>("get_external_backup_summary",{expectedLibraryId}),
@@ -229,8 +230,10 @@ export const api = {
   ,relinkWatchFolder: (id: string, newPath: string) => invoke<import("../types").WatchFolder>("relink_watch_folder", { id, newPath })
   ,listWatchFolderFiles: (folderId: string, query = "", category: string | null = null, offset = 0, limit = 100) => invoke<import("../types").WatchFolderFile[]>("list_watch_folder_files", { folderId, query, category, offset, limit })
   ,listInstalledDccApps: () => invoke<import("../types").InstalledDccApp[]>("list_installed_dcc_apps")
-  ,sendMediaToUeProject: (entryIds: string[], uprojectPath: string, subfolder = "DCCLibrary") => invoke<import("../types").BridgeTransferResult>("send_media_to_ue_project", { entryIds, uprojectPath, subfolder })
-  ,exportBlenderBridgeScript: (entryIds: string[], launchBlender = false, blenderExecutable?: string) => invoke<import("../types").BridgeTransferResult>("export_blender_bridge_script", { entryIds, launchBlender, blenderExecutable: blenderExecutable ?? null })
+  ,sendMediaToUeProject: (entryIds: string[], uprojectPath: string, subfolder = "DCCLibrary", autoBuildPbr = true) => invoke<import("../types").BridgeTransferResult>("send_media_to_ue_project", { entryIds, uprojectPath, subfolder, autoBuildPbr })
+  ,exportBlenderBridgeScript: (entryIds: string[], launchBlender = false, blenderExecutable?: string, autoBuildPbr = true) => invoke<import("../types").BridgeTransferResult>("export_blender_bridge_script", { entryIds, launchBlender, blenderExecutable: blenderExecutable ?? null, autoBuildPbr })
+  ,exportDccLiveLinkPlugin: (target: "blender" | "unreal", destinationDir?: string) => invoke<import("../types").BridgeTransferResult>("export_dcc_livelink_plugin", { target, destinationDir: destinationDir ?? null })
+  ,sendDccLiveLink: (target: "blender" | "unreal", entryIds: string[], subfolder = "DCCLibrary", autoBuildPbr = true, port?: number) => invoke<import("../types").BridgeTransferResult>("send_dcc_livelink", { target, entryIds, subfolder, autoBuildPbr, port: port ?? null })
   ,getSubscriptionState: () => invoke<import("../types").SubscriptionState>("get_subscription_state")
   ,signInSubscriptionAccount: (email: string, passwordOrToken: string, authEndpoint?: string, tierHint?: import("../types").SubscriptionTier) => invoke<import("../types").SubscriptionState>("sign_in_subscription_account", { email, passwordOrToken, authEndpoint: authEndpoint ?? null, tierHint: tierHint ?? null })
   ,refreshSubscriptionEntitlements: () => invoke<import("../types").SubscriptionState>("refresh_subscription_entitlements")
@@ -238,4 +241,12 @@ export const api = {
   ,checkAppUpdateManifest: (manifestUrl?: string) => invoke<import("../types").AppUpdateCheckResult>("check_app_update_manifest", { manifestUrl: manifestUrl ?? null })
   ,getThirdPartyComplianceStatus: () => invoke<import("../types").ThirdPartyToolCompliance[]>("get_third_party_compliance_status")
   ,exportSupportDiagnostics: (destinationPath?: string) => invoke<import("../types").SupportDiagnosticsBundle>("export_support_diagnostics", { destinationPath: destinationPath ?? null })
+  ,startNativeFileDrag: (request: import("../types").NativeDragRequest) => invoke<import("../types").NativeDragResult>("start_native_file_drag", { request })
+  ,forgePackOrm: (request: import("../types").OrmPackRequest) => invoke<import("../types").ForgeOutputResult>("forge_pack_orm", { request })
+  ,forgeUnpackOrm: (request: import("../types").OrmUnpackRequest) => invoke<import("../types").ForgeOutputResult>("forge_unpack_orm", { request })
+  ,forgeFlipNormalGreen: (request: import("../types").NormalFlipRequest) => invoke<import("../types").ForgeOutputResult>("forge_flip_normal_green", { request })
+  ,forgeBatchConvertTextures: (request: import("../types").BatchTextureConvertRequest) => invoke<import("../types").ForgeOutputResult>("forge_batch_convert_textures", { request })
+  ,forgeComposeSequence: (request: import("../types").SequenceComposeRequest) => invoke<import("../types").ForgeOutputResult>("forge_compose_sequence", { request })
+  ,inspectMediaAiMetadata: (entryId: string) => invoke<import("../types").AiImageMetadata | null>("inspect_media_ai_metadata", { entryId })
+  ,saveAiMetadataAsPrompt: (expectedLibraryId: string, entryId: string, metadata: import("../types").AiImageMetadata) => invoke<string>("save_ai_metadata_as_prompt", { expectedLibraryId, entryId, metadata })
 };

@@ -57,6 +57,92 @@ export type CourseImportProgress={positionMs:number;durationMs:number|null;rate:
 export type CourseSqlitePreview={previewId:string;selectionId:string;sourceFingerprint:string;targetFingerprint:string;expiresAt:number;series:{id:string;title:string;conflictCodes?:string[];items:{id:string;title:string;mediaId:string|null;sourceProgress:CourseImportProgress|null;targetProgress:CourseImportProgress|null;conflictCodes:string[]}[]}[]};
 export type CourseSourceSeries={id:string;title:string;courseCount:number};
 
+export type StudyNoteRecord={
+  id:string;
+  courseId:string;
+  timeMs:number;
+  kind:"note"|"bookmark";
+  tag:"point"|"question"|"step"|"bookmark";
+  text:string;
+  hasFrame:boolean;
+  frameUrl?:string|null;
+  createdAt:number;
+  updatedAt:number;
+};
+
+export type UpsertStudyNoteInput={
+  id?:string|null;
+  courseId:string;
+  timeMs:number;
+  kind:"note"|"bookmark";
+  tag?:"point"|"question"|"step"|"bookmark";
+  text:string;
+  frameDataUrl?:string|null;
+  createdAt?:number|null;
+};
+
+export type CustomChapterRecord={
+  id:string;
+  courseId:string;
+  startMs:number;
+  title:string;
+  createdAt:number;
+};
+
+export type FlashcardItem={
+  id:string;
+  courseId:string|null;
+  mediaId:string|null;
+  courseTitle:string|null;
+  timeMs:number|null;
+  front:string;
+  back:string;
+  stability:number;
+  difficulty:number;
+  intervalDays:number;
+  interval_days?:number;
+  repetitions:number;
+  lapses:number;
+  dueAt:number;
+  lastReviewedAt:number|null;
+  createdAt:number;
+};
+
+export type FlashcardStats={
+  total:number;
+  dueNow:number;
+  mastered:number;
+  reviewedToday:number;
+};
+
+export type NewFlashcardInput={
+  courseId?:string|null;
+  timeMs?:number|null;
+  front:string;
+  back:string;
+};
+
+export type TutorTurnInput={
+  role:"user"|"assistant";
+  text:string;
+};
+
+export type AskLearningTutorRequest={
+  expectedLibraryId:string;
+  courseId:string;
+  positionMs:number;
+  includeFrame:boolean;
+  question:string;
+  contextText:string;
+  history:TutorTurnInput[];
+};
+
+export type AskLearningTutorReply={
+  answer:string;
+  attachedFrameDataUrl?:string|null;
+  model:string;
+};
+
 export const learningApi={
   listUnassignedVideos:(expectedLibraryId:string,offset=0,limit=50)=>invoke<Page<UnassignedLearningVideo>>("list_learning_unassigned_videos",{expectedLibraryId,offset,limit}),
   listMembershipPreview:(expectedLibraryId:string,offset=0,limit=50)=>invoke<Page<MembershipPreview>>("list_learning_membership_preview",{expectedLibraryId,offset,limit}),
@@ -134,4 +220,21 @@ export const learningApi={
   listCourseImportBatches:(expectedLibraryId:string,cursor?:CourseBatchCursor|null)=>invoke<CourseImportBatchSummary[]>("list_learning_course_batches",{expectedLibraryId,cursor:cursor?{createdAt:cursor.createdAt,id:cursor.id}:null}),
   listCourseBatchEntries:(expectedLibraryId:string,batchId:string,offset:number)=>invoke<CourseImportEntryPage>("list_learning_course_batch_entries",{expectedLibraryId,batchId,offset}),
   listImportItems:(expectedLibraryId:string,batchId:string)=>invoke<ImportItemView[]>("list_learning_import_items",{expectedLibraryId,batchId}),
+  listStudyNotes:(expectedLibraryId:string,courseId:string)=>invoke<StudyNoteRecord[]>("list_learning_study_notes",{expectedLibraryId,courseId}),
+  upsertStudyNote:(expectedLibraryId:string,input:UpsertStudyNoteInput)=>invoke<StudyNoteRecord>("upsert_learning_study_note",{expectedLibraryId,input}),
+  importLegacyStudyNotes:(expectedLibraryId:string,courseId:string,items:UpsertStudyNoteInput[])=>invoke<number>("import_legacy_learning_study_notes",{expectedLibraryId,courseId,items}),
+  deleteStudyNote:(expectedLibraryId:string,id:string)=>invoke<void>("delete_learning_study_note",{expectedLibraryId,id}),
+  listCustomChapters:(expectedLibraryId:string,courseId:string)=>invoke<CustomChapterRecord[]>("list_learning_custom_chapters",{expectedLibraryId,courseId}),
+  upsertCustomChapter:(expectedLibraryId:string,input:{id?:string|null;courseId:string;startMs:number;title:string;createdAt?:number|null})=>invoke<CustomChapterRecord>("upsert_learning_custom_chapter",{expectedLibraryId,input}),
+  importLegacyCustomChapters:(expectedLibraryId:string,courseId:string,items:{id?:string|null;courseId:string;startMs:number;title:string;createdAt?:number|null}[])=>invoke<number>("import_legacy_learning_custom_chapters",{expectedLibraryId,courseId,items}),
+  deleteCustomChapter:(expectedLibraryId:string,id:string)=>invoke<void>("delete_learning_custom_chapter",{expectedLibraryId,id}),
+  getSubtitleTranslations:(expectedLibraryId:string,subtitleId:string)=>invoke<Record<string,string>>("get_learning_subtitle_translations",{expectedLibraryId,subtitleId}),
+  saveSubtitleTranslations:(expectedLibraryId:string,subtitleId:string,entries:Record<string,string>)=>invoke<number>("save_learning_subtitle_translations",{expectedLibraryId,subtitleId,entries}),
+  getFlashcardStats:(expectedLibraryId:string,courseId:string|null=null)=>invoke<FlashcardStats>("get_learning_flashcard_stats",{expectedLibraryId,courseId}),
+  listFlashcards:(expectedLibraryId:string,courseId:string|null=null,dueOnly=true,limit=100)=>invoke<FlashcardItem[]>("list_learning_flashcards",{expectedLibraryId,courseId,dueOnly,limit}),
+  createFlashcards:(expectedLibraryId:string,cards:NewFlashcardInput[])=>invoke<number>("create_learning_flashcards",{expectedLibraryId,cards}),
+  reviewFlashcard:(expectedLibraryId:string,id:string,grade:"again"|"hard"|"good"|"easy")=>invoke<FlashcardItem>("review_learning_flashcard",{expectedLibraryId,id,grade}),
+  deleteFlashcard:(expectedLibraryId:string,id:string)=>invoke<void>("delete_learning_flashcard",{expectedLibraryId,id}),
+  askTutor:(request:AskLearningTutorRequest)=>invoke<AskLearningTutorReply>("ask_learning_tutor",{request}),
+  translateSubtitleCues:(expectedLibraryId:string,subtitleId:string,cues:{id:string;text:string}[])=>invoke<Record<string,string>>("translate_learning_subtitle_cues",{expectedLibraryId,subtitleId,cues}),
 };

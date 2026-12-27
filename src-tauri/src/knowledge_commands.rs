@@ -751,6 +751,185 @@ pub fn upsert_notebook(
         knowledge::upsert_notebook(db, id.as_deref(), parent_id.as_deref(), &name, sort_order)
     })?)
 }
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeGraphNode {
+    pub id: String,
+    pub target_id: String,
+    pub kind: String,
+    pub title: String,
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeGraphEdge {
+    pub source: String,
+    pub target: String,
+    pub kind: String,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeGraphPayload {
+    pub nodes: Vec<KnowledgeGraphNode>,
+    pub edges: Vec<KnowledgeGraphEdge>,
+}
+
+pub fn build_knowledge_graph(db: &rusqlite::Connection) -> Result<KnowledgeGraphPayload, String> {
+    let mut nodes: Vec<KnowledgeGraphNode> = Vec::new();
+    let mut node_index: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut tag_buckets: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+
+    {
+        let mut stmt = db
+            .prepare(
+                "SELECT id, title, tags_json, favorite, navigation_color
+                 FROM knowledge_notes
+                 WHERE deleted_at IS NULL
+                 ORDER BY updated_at DESC
+                 LIMIT 2000",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                let id: String = r.get(0)?;
+                let title: String = r.get(1)?;
+                let tags_raw: String = r.get(2)?;
+                let fav: i64 = r.get(3)?;
+                let color: Option<String> = r.get(4)?;
+                let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+                Ok((id, title, tags, fav != 0, color))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (id, title, tags, favorite, color) = row.map_err(|e| e.to_string())?;
+            let node_key = format!("note:{id}");
+            for t in &tags {
+                tag_buckets
+                    .entry(t.to_lowercase())
+                    .or_default()
+                    .push(node_key.clone());
+            }
+            node_index.insert(node_key.clone());
+            nodes.push(KnowledgeGraphNode {
+                id: node_key,
+                target_id: id,
+                kind: "note".into(),
+                title,
+                tags,
+                favorite,
+                color,
+            });
+        }
+    }
+
+    let mut edges: Vec<KnowledgeGraphEdge> = Vec::new();
+    let mut seen_edges: std::collections::HashSet<(String, String, String)> =
+        std::collections::HashSet::new();
+
+    // 1. Real [[wikilink]] and asset/media/project references from knowledge_references
+    {
+        let mut stmt = db
+            .prepare(
+                "SELECT r.note_id, r.target_kind, r.target_id, r.label
+                 FROM knowledge_references r
+                 JOIN knowledge_notes n ON n.id = r.note_id
+                 WHERE n.deleted_at IS NULL
+                 LIMIT 6000",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (note_id, target_kind, target_id, label) = row.map_err(|e| e.to_string())?;
+            let src_key = format!("note:{note_id}");
+            if !node_index.contains(&src_key) {
+                continue;
+            }
+            let dst_key = format!("{target_kind}:{target_id}");
+            if target_kind == "note" {
+                if !node_index.contains(&dst_key) || src_key == dst_key {
+                    continue;
+                }
+                if seen_edges.insert((src_key.clone(), dst_key.clone(), "wikilink".into())) {
+                    edges.push(KnowledgeGraphEdge {
+                        source: src_key,
+                        target: dst_key,
+                        kind: "wikilink".into(),
+                        label: None,
+                    });
+                }
+            } else {
+                if node_index.insert(dst_key.clone()) {
+                    nodes.push(KnowledgeGraphNode {
+                        id: dst_key.clone(),
+                        target_id,
+                        kind: target_kind.clone(),
+                        title: label,
+                        tags: vec![],
+                        favorite: false,
+                        color: None,
+                    });
+                }
+                if seen_edges.insert((src_key.clone(), dst_key.clone(), "reference".into())) {
+                    edges.push(KnowledgeGraphEdge {
+                        source: src_key,
+                        target: dst_key,
+                        kind: "reference".into(),
+                        label: Some(target_kind),
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. Star-topology tag cluster edges (avoids O(N^2) dense cliques while keeping same-tag notes clustered)
+    for (tag, members) in tag_buckets {
+        if members.len() < 2 {
+            continue;
+        }
+        let hub = &members[0];
+        for member in members.iter().skip(1).take(24) {
+            let (a, b) = if hub < member {
+                (hub.clone(), member.clone())
+            } else {
+                (member.clone(), hub.clone())
+            };
+            if seen_edges.insert((a.clone(), b.clone(), "tag".into())) {
+                edges.push(KnowledgeGraphEdge {
+                    source: a,
+                    target: b,
+                    kind: "tag".into(),
+                    label: Some(tag.clone()),
+                });
+            }
+        }
+    }
+
+    Ok(KnowledgeGraphPayload { nodes, edges })
+}
+
+#[tauri::command]
+pub fn get_knowledge_graph(
+    state: State<AppState>,
+    library_id: String,
+) -> Result<KnowledgeGraphPayload, String> {
+    active(state.with_library_if_id(&library_id, |db, _| build_knowledge_graph(db))?)
+}
+
 #[tauri::command]
 pub fn list_notebooks(state: State<AppState>, library_id: String) -> Result<Vec<Notebook>, String> {
     active(state.with_library_if_id(&library_id,|db,_|{

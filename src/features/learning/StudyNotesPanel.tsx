@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Bookmark, BookPlus, Camera, Check, Copy, Edit3, Layers, PauseCircle, Trash2, X } from "lucide-react";
+import { Bookmark, BookPlus, Brain, Camera, Check, Copy, Edit3, Layers, PauseCircle, Trash2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { knowledgeApi } from "../../lib/knowledge";
 import { learningApi } from "./api";
@@ -179,6 +179,34 @@ export function StudyNotesPanel({
     }
   };
 
+  const handleCreateFsrsFlashcards = async () => {
+    const allSorted = [...items].filter((i) => i.kind !== "bookmark" || i.text.trim().length > 0).sort((a, b) => a.timeMs - b.timeMs);
+    if (!allSorted.length || exporting || typeof learningApi.createFlashcards !== "function") return;
+    setExporting(true);
+    try {
+      const cards = allSorted.map((item) => {
+        const badge = TAG_META[item.tag || (item.kind === "bookmark" ? "bookmark" : "point")];
+        const preview = item.text.length > 26 ? `${item.text.slice(0, 26)}…` : item.text;
+        return {
+          courseId,
+          timeMs: item.timeMs,
+          front: `【${courseTitle} · ${learningTime(item.timeMs)} · ${badge}】请回忆此处的实操要点：${preview}`,
+          back: item.text,
+        };
+      });
+      const added = await learningApi.createFlashcards(libraryId, cards);
+      notify?.(
+        added > 0
+          ? `已将 ${added} 条笔记加入 FSRS 闪卡复习队列（可在学习库首页「闪卡复习」刷卡）`
+          : "这些随堂笔记已在闪卡复习队列中"
+      );
+    } catch (reason) {
+      notify?.(`创建闪卡失败：${String(reason)}`, true);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleCopyMarkdown = async () => {
     if (!sorted.length) return;
     const md = sorted
@@ -316,6 +344,17 @@ export function StudyNotesPanel({
               className="secondary-button"
               style={{ height: 28, fontSize: 11.5 }}
               disabled={exporting}
+              onClick={() => void handleCreateFsrsFlashcards()}
+              title="将随堂笔记加入内置 FSRS 间隔重复闪卡系统"
+            >
+              <Brain size={13} />
+              加入闪卡
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              style={{ height: 28, fontSize: 11.5 }}
+              disabled={exporting}
               onClick={() => void handleExportToKnowledge(true)}
             >
               <Layers size={13} />
@@ -393,10 +432,10 @@ export function StudyNotesPanel({
                     </button>
                   </div>
                 </div>
-                {item.frameDataUrl && (
+                {(item.frameUrl || item.frameDataUrl) && (
                   <img
                     className="learning-note-thumb"
-                    src={item.frameDataUrl}
+                    src={item.frameUrl || item.frameDataUrl || ""}
                     alt={`视频截帧 ${learningTime(item.timeMs)}`}
                     onClick={() => onSeek(item.timeMs)}
                   />

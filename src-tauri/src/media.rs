@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 const VIDEO_EXTENSIONS: &[&str] = &["mp4", "webm", "mov", "mkv"];
 const AUDIO_EXTENSIONS: &[&str] = &["mp3", "wav", "ogg", "flac"];
-const MODEL_EXTENSIONS: &[&str] = &["glb", "gltf", "fbx", "obj", "stl"];
+const MODEL_EXTENSIONS: &[&str] = &["glb", "gltf", "fbx", "obj", "stl", "blend", "uasset"];
 
 fn now() -> String {
     Utc::now().to_rfc3339()
@@ -52,11 +52,13 @@ pub(crate) fn media_kind(path: &Path) -> Result<(&'static str, &'static str), St
                 "gltf" => "model/gltf+json",
                 "fbx" => "application/vnd.autodesk.fbx",
                 "obj" => "model/obj",
+                "blend" => "application/x-blender",
+                "uasset" => "application/x-unreal-asset",
                 _ => "model/stl",
             },
         ))
     } else {
-        Err("仅支持 MP4、WebM、MOV、MKV、MP3、WAV、OGG、FLAC、GLB、GLTF、FBX、OBJ 和 STL".into())
+        Err("仅支持 MP4、WebM、MOV、MKV、MP3、WAV、OGG、FLAC、GLB、GLTF、FBX、OBJ、STL、BLEND 和 UASSET".into())
     }
 }
 

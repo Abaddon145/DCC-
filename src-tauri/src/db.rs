@@ -10,7 +10,7 @@ use std::{
 use url::Url;
 use uuid::Uuid;
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 45;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 46;
 pub(crate) const FUTURE_SCHEMA_ERROR: &str = "此素材库由更新版本创建，请使用更新版本打开";
 
 pub(crate) fn schema_version(connection: &Connection) -> Result<u32, String> {
@@ -120,7 +120,74 @@ pub fn open_database(path: &Path) -> Result<Connection, String> {
     migrate_to_v43(&connection)?;
     migrate_to_v44(&connection)?;
     migrate_to_v45(&connection)?;
+    migrate_to_v46(&connection)?;
     Ok(connection)
+}
+
+fn migrate_to_v46(connection: &Connection) -> Result<(), String> {
+    if schema_version(connection)? >= 46 {
+        return Ok(());
+    }
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|e| e.to_string())?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS learning_study_notes (
+           id TEXT PRIMARY KEY,
+           course_id TEXT NOT NULL REFERENCES learning_courses(id) ON DELETE CASCADE,
+           time_ms INTEGER NOT NULL,
+           kind TEXT NOT NULL DEFAULT 'note',
+           tag TEXT NOT NULL DEFAULT 'point',
+           text TEXT NOT NULL,
+           frame_rel_path TEXT,
+           created_at INTEGER NOT NULL,
+           updated_at INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_learning_study_notes_course_time
+           ON learning_study_notes(course_id, time_ms);
+         CREATE TABLE IF NOT EXISTS learning_custom_chapters (
+           id TEXT PRIMARY KEY,
+           course_id TEXT NOT NULL REFERENCES learning_courses(id) ON DELETE CASCADE,
+           start_ms INTEGER NOT NULL,
+           title TEXT NOT NULL,
+           created_at INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_learning_custom_chapters_course_time
+           ON learning_custom_chapters(course_id, start_ms);
+         CREATE TABLE IF NOT EXISTS learning_subtitle_translations (
+           subtitle_id TEXT NOT NULL REFERENCES learning_subtitles(id) ON DELETE CASCADE,
+           cue_id TEXT NOT NULL,
+           translated_text TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           PRIMARY KEY (subtitle_id, cue_id)
+         );
+         CREATE TABLE IF NOT EXISTS learning_flashcards (
+           id TEXT PRIMARY KEY,
+           course_id TEXT REFERENCES learning_courses(id) ON DELETE SET NULL,
+           time_ms INTEGER,
+           front TEXT NOT NULL,
+           back TEXT NOT NULL,
+           stability REAL NOT NULL DEFAULT 0.0,
+           difficulty REAL NOT NULL DEFAULT 5.0,
+           interval_days REAL NOT NULL DEFAULT 0.0,
+           repetitions INTEGER NOT NULL DEFAULT 0,
+           lapses INTEGER NOT NULL DEFAULT 0,
+           due_at INTEGER NOT NULL,
+           last_reviewed_at INTEGER,
+           created_at INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_learning_flashcards_due
+           ON learning_flashcards(due_at);
+         CREATE INDEX IF NOT EXISTS idx_learning_flashcards_course
+           ON learning_flashcards(course_id);",
+    )
+    .map_err(|e| format!("升级数据库至 v46 失败：{e}"))?;
+    tx.execute(
+        "UPDATE schema_meta SET value='46' WHERE key='schema_version'",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
 fn migrate_to_v45(connection: &Connection) -> Result<(), String> {
@@ -3741,7 +3808,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(version, "45");
+        assert_eq!(version, "46");
         assert_eq!(fab_listing_id, "06003f78-9a59-4fb8-abbc-14dc276f0b4a");
         assert_eq!(link_status, "unknown");
         assert_eq!(localized, "旧素材");

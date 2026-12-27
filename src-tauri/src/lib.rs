@@ -1,10 +1,13 @@
 mod ai;
+mod ai_metadata;
 mod ai_store;
 mod asset;
+mod asset_forge;
 mod automatic_backup;
 mod backup;
 mod bilingual;
 mod browser_capture;
+mod cg_formats;
 mod commands;
 mod commercial;
 mod db;
@@ -30,6 +33,7 @@ mod media_engine;
 mod media_library;
 mod model_access;
 mod models;
+mod native_drag;
 mod note_clipboard;
 mod note_export;
 mod note_markdown;
@@ -219,6 +223,16 @@ fn application_builder(
                     if id == "note" {
                         knowledge_files::path(connection, base_dir, variant)
                             .map(|(file_path, mime)| ResolvedMedia::NoteImage(file_path, mime))
+                    } else if id == "learning-frame" {
+                        learning::study_store::resolve_note_frame_path(
+                            connection, base_dir, variant,
+                        )
+                        .map(|(file_path, mime)| ResolvedMedia::NoteImage(file_path, mime))
+                    } else if id == "watch-thumb" {
+                        watch_folders::resolve_or_build_watch_thumbnail(
+                            connection, base_dir, variant,
+                        )
+                        .map(|(file_path, mime)| ResolvedMedia::NoteImage(file_path, mime))
                     } else if id == "library" && variant == "file" {
                         media_library::prepare_protocol_file(
                             connection,
@@ -463,6 +477,23 @@ fn application_builder(
                     learning::commands::prepare_course_summary,
                     learning::commands::get_course_analysis,
                     learning::commands::list_course_analyses,
+                    learning::commands::list_learning_study_notes,
+                    learning::commands::upsert_learning_study_note,
+                    learning::commands::import_legacy_learning_study_notes,
+                    learning::commands::delete_learning_study_note,
+                    learning::commands::list_learning_custom_chapters,
+                    learning::commands::upsert_learning_custom_chapter,
+                    learning::commands::import_legacy_learning_custom_chapters,
+                    learning::commands::delete_learning_custom_chapter,
+                    learning::commands::get_learning_subtitle_translations,
+                    learning::commands::save_learning_subtitle_translations,
+                    learning::commands::get_learning_flashcard_stats,
+                    learning::commands::list_learning_flashcards,
+                    learning::commands::create_learning_flashcards,
+                    learning::commands::review_learning_flashcard,
+                    learning::commands::delete_learning_flashcard,
+                    learning::commands::ask_learning_tutor,
+                    learning::commands::translate_learning_subtitle_cues,
                     commands::get_external_backup_summary,
                     commands::commit_external_video,
                     commands::relocate_external_video,
@@ -514,6 +545,16 @@ fn application_builder(
                     dcc_bridge::list_installed_dcc_apps,
                     dcc_bridge::send_media_to_ue_project,
                     dcc_bridge::export_blender_bridge_script,
+                    dcc_bridge::export_dcc_livelink_plugin,
+                    dcc_bridge::send_dcc_livelink,
+                    native_drag::start_native_file_drag,
+                    asset_forge::forge_pack_orm,
+                    asset_forge::forge_unpack_orm,
+                    asset_forge::forge_flip_normal_green,
+                    asset_forge::forge_batch_convert_textures,
+                    asset_forge::forge_compose_sequence,
+                    ai_metadata::inspect_media_ai_metadata,
+                    ai_metadata::save_ai_metadata_as_prompt,
                     visual_index::index_media_visual_features,
                     visual_index::find_similar_media_images,
                     visual_index::search_media_by_color,
@@ -580,6 +621,7 @@ fn application_builder(
                     knowledge_commands::restore_note_revision,
                     knowledge_commands::upsert_notebook,
                     knowledge_commands::list_notebooks,
+                    knowledge_commands::get_knowledge_graph,
                     ai::prepare_ai_request,
                     ai::get_ai_session,
                     ai::list_ai_sessions,

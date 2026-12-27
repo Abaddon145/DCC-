@@ -23,7 +23,9 @@ pub fn pending_model_thumbnails(connection: &Connection) -> Result<Vec<ModelThum
         .prepare(
             "SELECT e.id, m.logical_path, m.original_name FROM media_entries e \
          JOIN media_files m ON m.id=e.primary_file_id \
-         WHERE e.kind='model' AND e.deleted_at IS NULL AND e.processing_message='' AND NOT EXISTS \
+         WHERE e.kind='model' AND e.deleted_at IS NULL AND e.processing_message='' \
+         AND lower(m.original_name) NOT LIKE '%.blend' AND lower(m.original_name) NOT LIKE '%.uasset' \
+         AND NOT EXISTS \
          (SELECT 1 FROM media_files t WHERE t.entry_id=e.id AND t.role='thumbnail') \
          ORDER BY e.created_at, e.id",
         )
@@ -163,7 +165,7 @@ pub fn report_model_thumbnail_failure(
 }
 
 const IMAGE_EXTENSIONS: &[&str] = &[
-    "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "tga", "hdr", "dds",
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "tga", "hdr", "dds", "exr", "psd",
 ];
 
 fn now() -> String {
@@ -186,7 +188,9 @@ fn validate_kind_path(kind: &MediaKind, path: &Path) -> Result<(String, String),
         .to_ascii_lowercase();
     if *kind == MediaKind::Image {
         if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-            return Err("图片库仅支持 JPG、PNG、WebP、GIF、BMP、TIFF、TGA、HDR 和 DDS".into());
+            return Err(
+                "图片库仅支持 JPG、PNG、WebP、GIF、BMP、TIFF、TGA、HDR、DDS、EXR 和 PSD".into(),
+            );
         }
         let mime = match ext.as_str() {
             "jpg" | "jpeg" => "image/jpeg",
@@ -197,6 +201,8 @@ fn validate_kind_path(kind: &MediaKind, path: &Path) -> Result<(String, String),
             "tga" => "image/x-tga",
             "hdr" => "image/vnd.radiance",
             "dds" => "image/vnd.ms-dds",
+            "exr" => "image/x-exr",
+            "psd" => "image/vnd.adobe.photoshop",
             _ => "image/tiff",
         };
         return Ok((ext, mime.into()));
@@ -1136,6 +1142,7 @@ fn import_checked(
                     Some(stored.pixel_height as i64),
                     None,
                 ));
+                let thumb_rel_for_index = stored.thumbnail_rel_path.clone();
                 files.push((
                     thumb_id,
                     "thumbnail".into(),
@@ -1155,6 +1162,11 @@ fn import_checked(
                     connection, &id, &request, &name, &main_id, &timestamp, files, capture,
                     learning,
                 )?;
+                if let Ok(thumb_abs) = media::safe_relative(base_dir, &thumb_rel_for_index) {
+                    let _ = crate::visual_index::index_single_entry_from_path(
+                        connection, &id, &thumb_abs,
+                    );
+                }
             } else {
                 let deps = if request.kind == MediaKind::Model {
                     collect_model_dependencies(&source, &ext)?
@@ -1269,6 +1281,49 @@ fn import_checked(
                         Err(error) => return Err(error),
                     }
                 }
+                let mut embedded_dcc_no_thumb = false;
+                if request.kind == MediaKind::Model && matches!(ext.as_str(), "blend" | "uasset") {
+                    match crate::cg_formats::extract_cg_thumbnail(&source, ffmpeg.as_deref()) {
+                        Ok(decoded) => {
+                            let thumb_file_id = Uuid::new_v4().to_string();
+                            let thumb_rel = format!("{root}/thumbnails/{thumb_file_id}.webp");
+                            if let Ok(thumb_target) = media::safe_relative(base_dir, &thumb_rel) {
+                                if let Some(parent) = thumb_target.parent() {
+                                    let _ = fs::create_dir_all(parent);
+                                }
+                                let rgba = crate::images::to_display_rgba8(&decoded);
+                                let resized = image::DynamicImage::ImageRgba8(rgba).resize(
+                                    480,
+                                    480,
+                                    image::imageops::FilterType::Lanczos3,
+                                );
+                                if resized
+                                    .save_with_format(&thumb_target, image::ImageFormat::WebP)
+                                    .is_ok()
+                                {
+                                    let sz = fs::metadata(&thumb_target)
+                                        .map(|m| m.len() as i64)
+                                        .unwrap_or(0);
+                                    files.push((
+                                        thumb_file_id,
+                                        "thumbnail".into(),
+                                        "thumbnail.webp".into(),
+                                        "thumbnail.webp".into(),
+                                        thumb_rel,
+                                        sz,
+                                        String::new(),
+                                        Some(resized.width() as i64),
+                                        Some(resized.height() as i64),
+                                        None,
+                                    ));
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            embedded_dcc_no_thumb = true;
+                        }
+                    }
+                }
                 if expected_hash.is_some() {
                     crate::asset::scanner::validate_source(&source, base_dir)?;
                 }
@@ -1276,6 +1331,12 @@ fn import_checked(
                     connection, &id, &request, &name, &main_id, &timestamp, files, capture,
                     learning,
                 )?;
+                if embedded_dcc_no_thumb {
+                    let _ = connection.execute(
+                        "UPDATE media_entries SET processing_message='原工程未内嵌预览图' WHERE id=?1",
+                        [&id],
+                    );
+                }
             }
             Ok((id, None))
         })();

@@ -305,6 +305,7 @@ mod source_profiles_tests;
 #[allow(dead_code)]
 mod source_sqlite;
 pub mod store;
+pub mod study_store;
 pub mod subtitles;
 pub mod transcription;
 pub mod transcription_install;
@@ -313,3 +314,4 @@ pub mod transcription_runner;
 mod transcription_runner_tests;
 #[cfg(test)]
 mod transcription_tests;
+pub mod tutor_ai;

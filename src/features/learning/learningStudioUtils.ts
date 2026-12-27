@@ -10,6 +10,7 @@ export interface StudyNoteItem {
   createdAt: number;
   tag?: "point" | "question" | "step" | "bookmark";
   frameDataUrl?: string | null;
+  frameUrl?: string | null;
 }
 
 export interface CustomChapterItem {
@@ -199,6 +200,14 @@ export function saveStudyNotes(libraryId: string, courseId: string, items: Study
   }
 }
 
+export function clearLegacyStudyNotes(libraryId: string, courseId: string) {
+  try {
+    window.localStorage.removeItem(studyNotesStorageKey(libraryId, courseId));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 
 export function studyNotesToFlashcardsDoc(courseTitle: string, notes: StudyNoteItem[]): JSONContent {
   const sorted = [...notes].sort((a, b) => a.timeMs - b.timeMs);
@@ -238,5 +247,13 @@ export function saveCustomChapters(libraryId: string, courseId: string, items: C
     window.localStorage.setItem(customChaptersKey(libraryId, courseId), JSON.stringify(items));
   } catch {
     // ignore storage quota errors
+  }
+}
+
+export function clearLegacyCustomChapters(libraryId: string, courseId: string) {
+  try {
+    window.localStorage.removeItem(customChaptersKey(libraryId, courseId));
+  } catch {
+    // ignore storage errors
   }
 }

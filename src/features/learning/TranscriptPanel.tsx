@@ -48,6 +48,15 @@ function saveCachedTranslations(libraryId: string, subtitleId: string, map: Reco
   }
 }
 
+function clearCachedTranslations(libraryId: string, subtitleId: string) {
+  if (!subtitleId) return;
+  try {
+    window.localStorage.removeItem(translationStorageKey(libraryId, subtitleId));
+  } catch {
+    // ignore errors
+  }
+}
+
 function highlightCueText(text: string, query: string) {
   const q = query.trim();
   if (!q) return text;
@@ -104,8 +113,29 @@ function TranscriptContent({
   }, []);
 
   useEffect(() => {
-    setTranslations(loadCachedTranslations(libraryId, id));
+    let active = true;
+    const legacy = loadCachedTranslations(libraryId, id);
+    setTranslations(legacy);
     setAllCues(null);
+    if (id && typeof learningApi.getSubtitleTranslations === "function") {
+      void (async () => {
+        try {
+          if (Object.keys(legacy).length > 0 && typeof learningApi.saveSubtitleTranslations === "function") {
+            await learningApi.saveSubtitleTranslations(libraryId, id, legacy);
+            clearCachedTranslations(libraryId, id);
+          }
+          const stored = await learningApi.getSubtitleTranslations(libraryId, id);
+          if (active && Object.keys(stored).length > 0) {
+            setTranslations((prev) => ({ ...prev, ...stored }));
+          }
+        } catch {
+          // keep local state
+        }
+      })();
+    }
+    return () => {
+      active = false;
+    };
   }, [libraryId, id]);
 
   useEffect(() => {
@@ -273,6 +303,22 @@ function TranscriptContent({
         notify?.("本页字幕已完成双语翻译");
         return;
       }
+      if (typeof learningApi.translateSubtitleCues === "function") {
+        const translatedMap = await learningApi.translateSubtitleCues(
+          libraryId,
+          id,
+          targetCues.map((c) => ({ id: c.id, text: c.text }))
+        );
+        const matched = Object.keys(translatedMap).length;
+        if (matched === 0) {
+          throw new Error("AI 未能返回匹配的字幕译文，请检查在线模型配置后重试");
+        }
+        const nextMap = { ...translations, ...translatedMap };
+        setTranslations(nextMap);
+        setBilingualMode("bilingual");
+        notify?.(`已完成本页 ${matched} 条字幕的中英双语翻译（已自动持久化到 SQLite）`);
+        return;
+      }
       const numbered = targetCues
         .map((cue, idx) => `[${idx + 1}] ${cue.text.replace(/\r?\n/g, " ").trim()}`)
         .join("\n");
@@ -302,7 +348,13 @@ function TranscriptContent({
         throw new Error("AI 返回格式未能匹配字幕编号，请重试或检查 AI 模型配置");
       }
       setTranslations(nextMap);
-      saveCachedTranslations(libraryId, id, nextMap);
+      if (typeof learningApi.saveSubtitleTranslations === "function") {
+        void learningApi.saveSubtitleTranslations(libraryId, id, nextMap).catch(() => {
+          saveCachedTranslations(libraryId, id, nextMap);
+        });
+      } else {
+        saveCachedTranslations(libraryId, id, nextMap);
+      }
       setBilingualMode("bilingual");
       notify?.(`已完成本页 ${matched} 条字幕的中英双语翻译`);
     } catch (reason) {

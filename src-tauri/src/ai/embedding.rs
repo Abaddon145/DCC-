@@ -99,6 +99,7 @@ pub fn store(db: &Connection, input: &EmbeddingInput) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     }
+    crate::search::semantic::invalidate_vector_cache();
     Ok(())
 }
 

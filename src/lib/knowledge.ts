@@ -14,6 +14,9 @@ export type NoteRevisionSummary = Omit<NoteRevision,"snapshot"> & {title:string}
 export interface NoteSearch { query: string; notebookId: string | null; trash: boolean; favorite: boolean; offset: number; limit: number; manualOrder?:boolean;unfiledOnly?:boolean;projectId?:string|null }
 export type NoteSummary = Pick<KnowledgeNote,"id"|"title"|"plainText"|"tags"|"favorite"|"updatedAt"|"color">;
 export interface KnowledgeReference {kind:string;targetId:string;label:string;available:boolean}
+export interface KnowledgeGraphNode {id:string;targetId:string;kind:string;title:string;tags:string[];favorite:boolean;color?:string|null}
+export interface KnowledgeGraphEdge {source:string;target:string;kind:"wikilink"|"reference"|"tag"|string;label?:string|null}
+export interface KnowledgeGraphPayload {nodes:KnowledgeGraphNode[];edges:KnowledgeGraphEdge[]}
 export interface RecoveryDraft { input:NoteInput; savedAt:string }
 
 /** TypeScript structural types do not remove extra runtime fields from note snapshots. */
@@ -65,6 +68,7 @@ export function knowledgeApi(libraryId: string) {
     referenceTargets: (kind: string, query: string) => invoke<KnowledgeReference[]>("search_note_reference_targets", {libraryId,kind,query}),
     backlinks: (id: string) => invoke<NoteSummary[]>("get_note_backlinks", {libraryId,id}),
     references: (id: string) => invoke<Array<{kind:string;targetId:string;label:string;available:boolean}>>("get_note_references", {libraryId,id}),
+    graph: () => invoke<KnowledgeGraphPayload>("get_knowledge_graph", {libraryId}),
   };
 }
 

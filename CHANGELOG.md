@@ -2,6 +2,25 @@
 
 以下按发布顺序记录测试版本；详细边界保留在各版本说明中，未完成 Windows 实机验收的能力不视为正式发布。
 
+## v2.0.0 Epic Studio Suite
+
+### 新增
+
+- Windows 原生跨软件拖拽出窗（`native_drag.rs`）：支持在媒体库卡片（`Alt+左键`）、详情抽屉及零拷贝监控目录中调用 Win32 Shell `SHDoDragDrop`，将实体文件直接拖出窗口放入 Unreal Engine 5、Blender、Photoshop、剪映与资源管理器。
+- CG 贴图与媒体批处理工坊（`asset_forge.rs`、`AssetForgeModal`）：零外部依赖内置 UE ORM 通道三合一合成与拆分（`R=AO`、`G=Roughness`、`B=Metallic`）、法线贴图 DirectX 与 OpenGL 绿通道无损翻转、2 的幂次（POT）贴图批量缩放与格式互转（PNG/TGA/WebP/JPG）、无缝贴图连续平铺检视器，以及基于内置 FFmpeg 的渲染序列帧一键合成 MP4 或调色板高清 GIF。
+- AI 生成图元数据嗅探与全 CG 专业格式缩略图解码（`ai_metadata.rs`、`cg_formats.rs`）：自动解析 PNG 内嵌 ComfyUI 节点流 JSON、Stable Diffusion WebUI / Forge、NovelAI 与 Midjourney 参数，支持一键转存为 Prompt 资产并建立 `generated_from` 图谱关联；扩展原生提取 `.blend` 内嵌 `TEST` 缩略图、`.uasset` 内嵌 `FObjectThumbnail`、`.psd` 合成层及 `.exr` 缩略图，图片入库自动建立视觉配色与 dHash 索引。
+- 零拷贝监控目录可视化缩略图网格与 UE5 / Blender PBR Live-Link 桥接（`watch_folders.rs`、`dcc_bridge.rs`、`DccEcosystemModal`）：监控目录新增按需缓存轻缩略图网格、大图速览、窗口聚焦自动增量同步与原生拖出；引擎桥接支持自动识别 PBR 贴图通道并在 UE5（`MaterialEditingLibrary`）与 Blender（`Principled BSDF` + `Non-Color` 法线节点）中自动组装完整材质球，同时提供本机回环 Socket Live-Link 插件导出与零切窗实时推送。
+- 学习库 Schema v46 全量持久化、内置 FSRS 闪卡复习室与多模态视觉 AI 助教（`study_store.rs`、`tutor_ai.rs`、`FlashcardReviewModal`）：随堂笔记、托管 WebP 截帧（`learning-data/note-frames/`）、手动章节与双语字幕译文全面迁入 SQLite 并自动从旧 `localStorage` 无损迁移，完整纳入整库备份；学习库新增 FSRS 间隔重复闪卡记忆复习室（支持四档评分与一键跳回原视频对应秒数）；AI 助教升级支持多轮对话与「带当前视频画面提问」多模态视觉解读。
+- 常驻内存向量检索加速与 Canvas 2D 力导向真双链知识图谱（`search/semantic.rs`、`KnowledgeGraphView`）：引入预归一化内存向量索引缓存与自动失效机制，大幅降低万级资产混合语义检索延迟；全局知识图谱升级为 HTML5 Canvas 2D 物理力导向引擎，真实渲染 `[[双向链接]]` 有向箭头、关联素材/项目节点与标签聚类，支持自由平移缩放、节点拖拽钉住与邻域聚光灯高亮。
+
+### 修复
+
+- 修复学习库双语字幕翻译与本课 AI 助教此前复用 `generate_note_ai` 导致虚拟来源 ID 被笔记修订校验拦截的问题，改为独立学习库 AI 导师与批量字幕翻译通道。
+
+### 变更
+
+- 数据库 Schema 增量升级至 v46，保留全部历史资产、UUID 与升级前自动快照保护。完整架构与交付说明见 [v2.0.0 史诗级升级说明](docs/v2.0.0-epic-upgrade.md)。
+
 ## v1.2.1 Learning Studio Stability
 
 ### 新增

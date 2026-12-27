@@ -659,3 +659,88 @@ export interface SupportDiagnosticsBundle {
   compliance: ThirdPartyToolCompliance[];
   exportedPath: string | null;
 }
+
+export interface NativeDragRequest {
+  entryIds?: string[];
+  assetIds?: string[];
+  watchFileIds?: string[];
+}
+
+export interface NativeDragResult {
+  started: boolean;
+  dropped: boolean;
+  fileCount: number;
+  effect: number;
+}
+
+export interface ForgeOutputResult {
+  outputPaths: string[];
+  importedCount: number;
+  message: string;
+}
+
+export interface OrmPackRequest {
+  aoEntryId?: string | null;
+  roughnessEntryId?: string | null;
+  metallicEntryId?: string | null;
+  targetSize?: number | null;
+  outputFormat: string;
+  outputName?: string | null;
+  outputDir?: string | null;
+  folderId?: string | null;
+  importToLibrary: boolean;
+}
+
+export interface OrmUnpackRequest {
+  ormEntryId: string;
+  outputFormat: string;
+  outputDir?: string | null;
+  folderId?: string | null;
+  importToLibrary: boolean;
+}
+
+export interface NormalFlipRequest {
+  entryIds: string[];
+  targetConvention?: string | null;
+  outputFormat?: string | null;
+  outputDir?: string | null;
+  folderId?: string | null;
+  importToLibrary: boolean;
+}
+
+export interface BatchTextureConvertRequest {
+  entryIds: string[];
+  maxSize?: number | null;
+  forceSquarePot: boolean;
+  outputFormat: string;
+  outputDir?: string | null;
+  folderId?: string | null;
+  importToLibrary: boolean;
+}
+
+export interface SequenceComposeRequest {
+  entryIds: string[];
+  fps: number;
+  outputFormat: string;
+  maxWidth?: number | null;
+  outputName?: string | null;
+  outputDir?: string | null;
+  folderId?: string | null;
+  importToLibrary: boolean;
+}
+
+export interface AiImageMetadata {
+  generator: string;
+  positivePrompt: string;
+  negativePrompt: string;
+  model: string;
+  sampler: string;
+  scheduler: string;
+  steps: number | null;
+  cfgScale: number | null;
+  seed: string | null;
+  size: string | null;
+  loras: string[];
+  hasComfyWorkflow: boolean;
+  rawParameters: string;
+}

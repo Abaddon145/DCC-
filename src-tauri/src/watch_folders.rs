@@ -344,6 +344,98 @@ pub fn list_files(
     Ok(rows)
 }
 
+pub fn can_preview_watch_extension(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "bmp"
+            | "gif"
+            | "tif"
+            | "tiff"
+            | "tga"
+            | "hdr"
+            | "dds"
+            | "exr"
+            | "psd"
+            | "blend"
+            | "uasset"
+            | "mp4"
+            | "mov"
+            | "mkv"
+            | "webm"
+    )
+}
+
+pub fn resolve_or_build_watch_thumbnail(
+    db: &Connection,
+    base_dir: &Path,
+    raw_file_id: &str,
+) -> Result<(PathBuf, String), String> {
+    let decoded_id = percent_encoding::percent_decode_str(raw_file_id).decode_utf8_lossy();
+    let row: Option<(String, String, String, i64, i64)> = db
+        .query_row(
+            "SELECT wf.path, f.full_path, f.extension, f.modified_at, f.available
+             FROM watch_folder_files f
+             JOIN watch_folders wf ON wf.id = f.folder_id
+             WHERE f.id = ?1",
+            [decoded_id.as_ref()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let (folder_root, full_path, ext, modified_at, available) =
+        row.ok_or_else(|| "监控目录文件不存在".to_string())?;
+    if available == 0 || !can_preview_watch_extension(&ext) {
+        return Err("该监控文件暂不支持生成缩略图".into());
+    }
+
+    let root_path = PathBuf::from(folder_root);
+    let file_path = PathBuf::from(full_path);
+    crate::media_access::reject_links(&root_path)?;
+    crate::media_access::reject_links(&file_path)?;
+    let canon_root = root_path.canonicalize().map_err(|_| "监控根目录离线")?;
+    let canon_file = file_path.canonicalize().map_err(|_| "监控文件离线")?;
+    if !canon_file.starts_with(&canon_root) || !canon_file.is_file() {
+        return Err("监控文件越界或不可读".into());
+    }
+
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(decoded_id.as_bytes());
+    hasher.update(b":");
+    hasher.update(modified_at.to_string().as_bytes());
+    let key = format!("{:x}", hasher.finalize());
+    let cache_dir = base_dir.join(".dcc").join("cache").join("watch-thumbs");
+    let cache_path = cache_dir.join(format!("{}.webp", &key[..28]));
+    if cache_path.is_file() {
+        return Ok((cache_path, "image/webp".into()));
+    }
+
+    std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+    let decoded = crate::cg_formats::extract_cg_thumbnail(&canon_file, None)?;
+    let rgba = crate::images::to_display_rgba8(&decoded);
+    let resized = image::DynamicImage::ImageRgba8(rgba).resize(
+        360,
+        360,
+        image::imageops::FilterType::Triangle,
+    );
+    let tmp_path = cache_dir.join(format!("{}_{}.tmp", &key[..16], Uuid::new_v4().simple()));
+    if let Err(err) = resized.save_with_format(&tmp_path, image::ImageFormat::WebP) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("写入监控缩略图失败：{err}"));
+    }
+    let _ = std::fs::rename(&tmp_path, &cache_path);
+    if cache_path.is_file() {
+        Ok((cache_path, "image/webp".into()))
+    } else {
+        let _ = std::fs::remove_file(&tmp_path);
+        Err("监控缩略图缓存落盘失败".into())
+    }
+}
+
 #[tauri::command]
 pub fn list_watch_folders(state: State<AppState>) -> Result<Vec<WatchFolder>, String> {
     state.with_library(|db, _| list(db))

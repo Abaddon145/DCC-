@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookPlus, Camera, Copy, Sparkles, Wand2, X } from "lucide-react";
+import { BookPlus, Brain, Camera, Copy, Sparkles, Wand2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { knowledgeApi } from "../../lib/knowledge";
 import type { LibraryTask } from "../../types";
@@ -360,6 +360,48 @@ export function QuickCourseAnalysis({
     }
   };
 
+  const handleCreateFsrsCards = async () => {
+    if (!detail?.result || exportingNote || typeof learningApi.createFlashcards !== "function") return;
+    setExportingNote(true);
+    try {
+      const cards = [
+        ...detail.result.keyPoints.map((p) => ({
+          courseId,
+          timeMs: p.timeMs,
+          front: `【${courseTitle} · 核心重点】${p.title}`,
+          back: p.content,
+        })),
+        ...detail.result.terms.map((t) => ({
+          courseId,
+          timeMs: t.timeMs,
+          front: `【${courseTitle} · 关键术语】什么是「${t.name}」？`,
+          back: t.definition,
+        })),
+        ...detail.result.tutorialSteps.map((s) => ({
+          courseId,
+          timeMs: s.timeMs,
+          front: `【${courseTitle} · 步骤 ${s.order}】${s.title} 如何操作？`,
+          back: `${s.description}${s.notes.length ? `\n注意事项：${s.notes.join("；")}` : ""}`,
+        })),
+      ];
+      if (!cards.length) {
+        setNotice("当前分析结果暂无可提取的要点或术语。");
+        return;
+      }
+      const added = await learningApi.createFlashcards(libraryId, cards);
+      const msg =
+        added > 0
+          ? `已提取 ${added} 张知识点闪卡加入 FSRS 复习队列`
+          : "这些分析要点均已在闪卡复习队列中";
+      setNotice(msg);
+      notify?.(msg);
+    } catch (reason) {
+      setError(`生成闪卡失败：${String(reason)}`);
+    } finally {
+      setExportingNote(false);
+    }
+  };
+
   const handleCopyMarkdown = async () => {
     if (!detail?.result) return;
     try {
@@ -551,6 +593,16 @@ export function QuickCourseAnalysis({
                 >
                   <BookPlus size={13} />
                   {exportingNote ? "保存中…" : "保存为知识库笔记"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ height: 28, fontSize: 11.5 }}
+                  disabled={exportingNote}
+                  onClick={() => void handleCreateFsrsCards()}
+                >
+                  <Brain size={13} />
+                  转为 FSRS 闪卡
                 </button>
                 <button
                   type="button"

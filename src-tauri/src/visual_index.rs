@@ -120,6 +120,25 @@ fn rgb_distance(a: [u8; 3], b: [u8; 3]) -> f64 {
         .sqrt()
 }
 
+pub fn index_single_entry_from_path(
+    db: &Connection,
+    entry_id: &str,
+    image_path: &Path,
+) -> Result<(), String> {
+    let img = crate::images::open_any_image(image_path)?;
+    let phash = compute_dhash(&img);
+    let palette = extract_palette(&img, 5);
+    let palette_json = serde_json::to_string(&palette).unwrap_or_else(|_| "[]".into());
+    let now = chrono::Utc::now().to_rfc3339();
+    db.execute(
+        "INSERT INTO image_visual_index(entry_id,phash,palette_json,updated_at) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(entry_id) DO UPDATE SET phash=excluded.phash,palette_json=excluded.palette_json,updated_at=excluded.updated_at",
+        params![entry_id, phash, palette_json, now],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub fn index_batch(
     db: &mut Connection,
     base_dir: &Path,

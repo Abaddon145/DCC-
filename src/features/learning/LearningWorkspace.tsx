@@ -20,7 +20,7 @@ import {LearningSeries} from "./LearningSeries";
 import {QuickCourseAnalysis} from "./QuickCourseAnalysis";
 import {StudyNotesPanel} from "./StudyNotesPanel";
 import {CourseAiTutorPanel} from "./CourseAiTutorPanel";
-import {loadCustomChapters,loadStudyNotes,saveCustomChapters,saveStudyNotes,type CustomChapterItem,type StudyNoteItem} from "./learningStudioUtils";
+import {clearLegacyCustomChapters,clearLegacyStudyNotes,loadCustomChapters,loadStudyNotes,saveCustomChapters,saveStudyNotes,type CustomChapterItem,type StudyNoteItem} from "./learningStudioUtils";
 import {learningTime} from "./LearningControls";
 import {ExcerptComposer} from "./ExcerptComposer";
 import type {ExcerptReceipt,ExcerptSelection,TranscriptCue,PlaybackAction,PlaybackSnapshot,ScopedPlaybackEvent,NativePointerEvent} from "./types";
@@ -78,10 +78,52 @@ export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,
   const [studyNotes,setStudyNotes]=useState<StudyNoteItem[]>(()=>loadStudyNotes(libraryId,initialCourseId));
   const autoCompletedRef=useRef<string>("");
   const autoLoadedSubRef=useRef<string>("");
-  useEffect(()=>{setChapters([]);setLoadedCues([]);setAutoNextCountdown(null);setCustomChapters(loadCustomChapters(libraryId,courseId));setStudyNotes(loadStudyNotes(libraryId,courseId));},[libraryId,courseId]);
+  useEffect(()=>{
+    let active=true;
+    setChapters([]);setLoadedCues([]);setAutoNextCountdown(null);
+    const legacyChapters=loadCustomChapters(libraryId,courseId);
+    const legacyNotes=loadStudyNotes(libraryId,courseId);
+    setCustomChapters(legacyChapters);
+    setStudyNotes(legacyNotes);
+    if(typeof learningApi.listStudyNotes==="function"){
+      void (async()=>{
+        try{
+          if(legacyNotes.length>0&&typeof learningApi.importLegacyStudyNotes==="function"){
+            await learningApi.importLegacyStudyNotes(libraryId,courseId,legacyNotes.map(n=>({id:n.id,courseId,timeMs:n.timeMs,kind:n.kind,tag:n.tag,text:n.text,frameDataUrl:n.frameDataUrl??null,createdAt:n.createdAt})));
+            clearLegacyStudyNotes(libraryId,courseId);
+          }
+          const rows=await learningApi.listStudyNotes(libraryId,courseId);
+          if(active)setStudyNotes(rows.map(r=>({id:r.id,timeMs:r.timeMs,kind:r.kind,text:r.text,createdAt:r.createdAt,tag:r.tag,frameUrl:r.frameUrl??null})));
+        }catch{}
+      })();
+    }
+    if(typeof learningApi.listCustomChapters==="function"){
+      void (async()=>{
+        try{
+          if(legacyChapters.length>0&&typeof learningApi.importLegacyCustomChapters==="function"){
+            await learningApi.importLegacyCustomChapters(libraryId,courseId,legacyChapters.map(c=>({id:c.id,courseId,startMs:c.startMs,title:c.title})));
+            clearLegacyCustomChapters(libraryId,courseId);
+          }
+          const rows=await learningApi.listCustomChapters(libraryId,courseId);
+          if(active)setCustomChapters(rows.map(r=>({id:r.id,startMs:r.startMs,title:r.title})));
+        }catch{}
+      })();
+    }
+    return()=>{active=false;};
+  },[libraryId,courseId]);
   const addStudyNote=useCallback((text:string,kind:"note"|"bookmark",timeMs:number,extra?:{tag?:StudyNoteItem["tag"];frameDataUrl?:string|null})=>{
+    const tempId=`note-${Date.now()}-${Math.random().toString(36).slice(2,7)}`;
+    const tag=extra?.tag||(kind==="bookmark"?"bookmark":"point");
+    const createdAt=Date.now();
+    if(typeof learningApi.upsertStudyNote==="function"){
+      setStudyNotes(prev=>[...prev,{id:tempId,timeMs,kind,text,createdAt,tag,frameDataUrl:extra?.frameDataUrl??null}]);
+      void learningApi.upsertStudyNote(libraryId,{id:tempId,courseId,timeMs,kind,tag,text,frameDataUrl:extra?.frameDataUrl??null,createdAt}).then(saved=>{
+        setStudyNotes(prev=>prev.map(item=>item.id===tempId?{id:saved.id,timeMs:saved.timeMs,kind:saved.kind,text:saved.text,createdAt:saved.createdAt,tag:saved.tag,frameUrl:saved.frameUrl??null,frameDataUrl:extra?.frameDataUrl??null}:item));
+      }).catch(()=>{});
+      return;
+    }
     setStudyNotes(prev=>{
-      const next=[...prev,{id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,timeMs,kind,text,createdAt:Date.now(),tag:extra?.tag||(kind==="bookmark"?"bookmark":"point"),frameDataUrl:extra?.frameDataUrl??null}];
+      const next=[...prev,{id:tempId,timeMs,kind,text,createdAt,tag,frameDataUrl:extra?.frameDataUrl??null}];
       saveStudyNotes(libraryId,courseId,next);
       return next;
     });
@@ -89,20 +131,35 @@ export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,
   const updateStudyNote=useCallback((id:string,patch:Partial<Pick<StudyNoteItem,"text"|"tag">>)=>{
     setStudyNotes(prev=>{
       const next=prev.map(item=>item.id===id?{...item,...patch}:item);
-      saveStudyNotes(libraryId,courseId,next);
+      const updated=next.find(item=>item.id===id);
+      if(typeof learningApi.upsertStudyNote==="function"&&updated){
+        void learningApi.upsertStudyNote(libraryId,{id:updated.id,courseId,timeMs:updated.timeMs,kind:updated.kind,tag:updated.tag,text:updated.text,createdAt:updated.createdAt}).catch(()=>{});
+      }else{
+        saveStudyNotes(libraryId,courseId,next);
+      }
       return next;
     });
   },[libraryId,courseId]);
   const deleteStudyNote=useCallback((id:string)=>{
     setStudyNotes(prev=>{
       const next=prev.filter(item=>item.id!==id);
-      saveStudyNotes(libraryId,courseId,next);
+      if(typeof learningApi.deleteStudyNote==="function"){
+        void learningApi.deleteStudyNote(libraryId,id).catch(()=>{});
+      }else{
+        saveStudyNotes(libraryId,courseId,next);
+      }
       return next;
     });
   },[libraryId,courseId]);
   const addCustomChapter=useCallback((titleText:string,startMs:number)=>{
+    const id=`ch-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
+    if(typeof learningApi.upsertCustomChapter==="function"){
+      setCustomChapters(prev=>[...prev,{id,startMs,title:titleText}]);
+      void learningApi.upsertCustomChapter(libraryId,{id,courseId,startMs,title:titleText}).catch(()=>{});
+      return;
+    }
     setCustomChapters(prev=>{
-      const next=[...prev,{id:`ch-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,startMs,title:titleText}];
+      const next=[...prev,{id,startMs,title:titleText}];
       saveCustomChapters(libraryId,courseId,next);
       return next;
     });
@@ -110,7 +167,11 @@ export function LearningWorkspace({libraryId,courseId:initialCourseId,projectId,
   const deleteCustomChapter=useCallback((id:string)=>{
     setCustomChapters(prev=>{
       const next=prev.filter(item=>item.id!==id);
-      saveCustomChapters(libraryId,courseId,next);
+      if(typeof learningApi.deleteCustomChapter==="function"){
+        void learningApi.deleteCustomChapter(libraryId,id).catch(()=>{});
+      }else{
+        saveCustomChapters(libraryId,courseId,next);
+      }
       return next;
     });
   },[libraryId,courseId]);

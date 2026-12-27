@@ -38,7 +38,8 @@ pub fn import_image_to(
         .unwrap_or("jpg")
         .to_ascii_lowercase();
     let allowed = [
-        "png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "tga", "hdr", "dds",
+        "png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "tga", "hdr", "dds", "exr",
+        "psd",
     ];
     if !allowed.contains(&ext.as_str()) {
         return Err(format!("不支持的图片格式：{ext}"));
@@ -48,7 +49,7 @@ pub fn import_image_to(
     let thumbnail_rel_path = format!("{relative_root}/thumbnails/{id}.webp");
     let original_target = base_dir.join(&original_rel_path);
     let thumbnail_target = base_dir.join(&thumbnail_rel_path);
-    let image = image::open(source).map_err(|e| format!("读取图片失败：{e}"))?;
+    let image = open_any_image(source)?;
     let (pixel_width, pixel_height) = (image.width(), image.height());
     if pixel_width == 0 || pixel_height == 0 {
         return Err("图片尺寸无效".into());
@@ -75,6 +76,20 @@ pub fn import_image_to(
         pixel_width,
         pixel_height,
     })
+}
+
+pub fn open_any_image(source: &Path) -> Result<image::DynamicImage, String> {
+    let ext = source
+        .extension()
+        .and_then(|v| v.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "exr" | "psd" => crate::cg_formats::extract_cg_thumbnail(source, None),
+        _ => image::open(source)
+            .or_else(|_| crate::cg_formats::decode_via_ffmpeg(source, None))
+            .map_err(|e| format!("读取图片失败：{e}")),
+    }
 }
 
 pub(crate) fn to_display_rgba8(image: &image::DynamicImage) -> image::RgbaImage {
